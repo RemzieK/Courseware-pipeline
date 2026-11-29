@@ -11,6 +11,7 @@ import bg.tu.unicloud.model.Role;
 import bg.tu.unicloud.model.User;
 import bg.tu.unicloud.repository.CourseRepository;
 import bg.tu.unicloud.repository.UserRepository;
+import bg.tu.unicloud.security.AuthenticatedUser;
 import bg.tu.unicloud.security.CurrentUserService;
 import bg.tu.unicloud.util.PaginationUtils;
 import lombok.RequiredArgsConstructor;
@@ -80,6 +81,7 @@ public class CourseService {
     @Transactional(readOnly = true)
     public CourseDetailResponse getCourseById(UUID courseId) {
         Course course = getCourseEntity(courseId);
+        checkStudentCourseAccess(course);
         return mapToDetailResponse(course);
     }
 
@@ -141,6 +143,20 @@ public class CourseService {
     public Course getCourseEntity(UUID courseId) {
         return courseRepository.findById(courseId)
                 .orElseThrow(() -> new ResourceNotFoundException("Курсът с ID " + courseId + " не е намерен."));
+    }
+
+    public void checkStudentCourseAccess(Course course) {
+        Optional<AuthenticatedUser> authenticatedUser = currentUserService.getAuthenticatedUser();
+        if (authenticatedUser.isEmpty() || authenticatedUser.get().getRole() != Role.STUDENT) {
+            return;
+        }
+
+        Long externalOfferingId = course.getExternalCourseOfferingId();
+        if (externalOfferingId == null
+                || !authenticatedUser.get().getCourses().contains(externalOfferingId)) {
+            throw new AccessForbiddenException(
+                    "Достъпът до курса е ограничен само за записани студенти.");
+        }
     }
 
     public void checkCourseOwnership(Course course) {

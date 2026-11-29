@@ -70,8 +70,8 @@ public class UserClaimService {
         String roleStr = roleClaim.toString().trim().toUpperCase();
         try {
             Role role = Role.valueOf(roleStr);
-            // Strict enforcement: ensure only the 4 supported roles exist
-            if (role != Role.STUDENT && role != Role.TEACHER && role != Role.ADMIN && role != Role.SERVICE) {
+            if (role != Role.STUDENT && role != Role.TEACHER && role != Role.ADMIN
+                    && role != Role.DEAN && role != Role.INSPECTOR && role != Role.SERVICE) {
                 throw new AccessForbiddenException("Неподдържана роля в системата: " + roleStr);
             }
             return role;

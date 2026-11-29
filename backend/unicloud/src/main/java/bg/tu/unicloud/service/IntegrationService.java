@@ -1,6 +1,7 @@
 package bg.tu.unicloud.service;
 
 import bg.tu.unicloud.dto.AssignmentIntegrationResponse;
+import bg.tu.unicloud.dto.CourseMaterialCountResponse;
 import bg.tu.unicloud.dto.PagedResponse;
 import bg.tu.unicloud.model.Course;
 import bg.tu.unicloud.model.Material;
@@ -15,6 +16,7 @@ import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.Set;
 
@@ -45,6 +47,17 @@ public class IntegrationService {
                 .size(materials.getSize())
                 .totalElements(materials.getTotalElements())
                 .build();
+    }
+
+    @Transactional(readOnly = true)
+    public List<CourseMaterialCountResponse> getCourseMaterialCounts(List<Long> courseOfferingIds) {
+        return materialRepository.countPublishedMaterialsByCourseOfferingIds(courseOfferingIds).stream()
+                .map(row -> CourseMaterialCountResponse.builder()
+                        .courseOfferingId((Long) row[0])
+                        .publishedMaterials(((Number) row[1]).longValue())
+                        .updatedAt(row[2] != null ? (Instant) row[2] : null)
+                        .build())
+                .toList();
     }
 
     private AssignmentIntegrationResponse mapToIntegrationResponse(Material m) {

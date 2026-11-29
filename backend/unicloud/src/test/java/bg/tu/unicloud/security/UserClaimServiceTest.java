@@ -78,27 +78,10 @@ class UserClaimServiceTest {
     }
 
     @Test
-    @DisplayName("Rejects unsupported roles DEAN and INSPECTOR")
-    void testUnsupportedRoles() {
-        Map<String, Object> deanClaims = Map.of(
-                "sub", "usr-dean-1",
-                "email", "dean@tu-sofia.bg",
-                "role", "DEAN"
-        );
-
-        assertThatThrownBy(() -> userClaimService.mapAndSynchronizeUser(deanClaims))
-                .isInstanceOf(AccessForbiddenException.class)
-                .hasMessageContaining("Неподдържана или невалидна потребителска роля: DEAN");
-
-        Map<String, Object> inspectorClaims = Map.of(
-                "sub", "usr-insp-1",
-                "email", "inspector@tu-sofia.bg",
-                "role", "INSPECTOR"
-        );
-
-        assertThatThrownBy(() -> userClaimService.mapAndSynchronizeUser(inspectorClaims))
-                .isInstanceOf(AccessForbiddenException.class)
-                .hasMessageContaining("Неподдържана или невалидна потребителска роля: INSPECTOR");
+    @DisplayName("Successfully maps DEAN and INSPECTOR claims")
+    void testDeanAndInspectorRoles() {
+        assertThat(userClaimService.resolveAndValidateRole("DEAN")).isEqualTo(Role.DEAN);
+        assertThat(userClaimService.resolveAndValidateRole("INSPECTOR")).isEqualTo(Role.INSPECTOR);
     }
 
     @Test

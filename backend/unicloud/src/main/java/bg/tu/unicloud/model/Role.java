@@ -7,7 +7,7 @@ public enum Role {
     STUDENT,
     TEACHER,
     ADMIN,
+    DEAN,
+    INSPECTOR,
     SERVICE
 }
-
-// TODO: add dean role
