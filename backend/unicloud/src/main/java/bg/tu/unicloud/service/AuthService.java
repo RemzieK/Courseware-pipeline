@@ -36,7 +36,7 @@ public class AuthService {
             email = email != null ? email : "student1@tu-sofia.bg";
             fullName = fullName != null ? fullName : "Студент Първи";
             sub = sub != null ? sub : "usr-student-1";
-            courses = courses != null ? courses : List.of(101L, 205L);
+            courses = courses != null ? courses : List.of(101L, 205L, 306L);
         } else if ("student2".equalsIgnoreCase(username)) {
             role = role != null ? role : "STUDENT";
             email = email != null ? email : "student2@tu-sofia.bg";
