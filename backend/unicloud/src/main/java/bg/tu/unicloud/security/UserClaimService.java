@@ -22,7 +22,8 @@ public class UserClaimService {
     private final UserRepository userRepository;
 
     /**
-     * Maps and validates claims from SSO/OIDC or JWT token, synchronizing the user in the database.
+     * Maps and validates identity claims, synchronizing the user by external subject.
+     * Personal profile fields from the token are intentionally ignored.
      */
     @Transactional
     public AuthenticatedUser mapAndSynchronizeUser(Map<String, Object> claims) {
@@ -31,22 +32,11 @@ public class UserClaimService {
             throw new AccessForbiddenException("Липсва задължително твърдение 'sub' в токена.");
         }
 
-        String email = extractString(claims, "email");
-        if (email == null || email.isBlank()) {
-            throw new AccessForbiddenException("Липсва задължително твърдение 'email' в токена.");
-        }
-
-        String fullName = extractString(claims, "name");
-        if (fullName == null || fullName.isBlank()) {
-            fullName = email;
-        }
-
         Role role = resolveAndValidateRole(claims.get("role"));
 
         List<Long> courses = extractCourses(claims.get("courses"));
 
-        // Synchronize with database
-        User user = findOrCreateUser(sub, email, fullName, role);
+        User user = findOrCreateUser(sub, role);
 
         if (!user.isActive()) {
             throw new AccessForbiddenException("Потребителският акаунт е деактивиран.");
@@ -81,39 +71,19 @@ public class UserClaimService {
         }
     }
 
-    private User findOrCreateUser(String sub, String email, String fullName, Role role) {
+    private User findOrCreateUser(String sub, Role role) {
         Optional<User> bySubject = userRepository.findByExternalSubject(sub);
         if (bySubject.isPresent()) {
             User existing = bySubject.get();
-            boolean updated = false;
-            if (!email.equalsIgnoreCase(existing.getEmail())) {
-                existing.setEmail(email);
-                updated = true;
-            }
-            if (!fullName.equals(existing.getFullName())) {
-                existing.setFullName(fullName);
-                updated = true;
-            }
             if (existing.getRole() != role) {
                 existing.setRole(role);
-                updated = true;
+                return userRepository.save(existing);
             }
-            return updated ? userRepository.save(existing) : existing;
-        }
-
-        Optional<User> byEmail = userRepository.findByEmail(email);
-        if (byEmail.isPresent()) {
-            User existing = byEmail.get();
-            existing.setExternalSubject(sub);
-            existing.setFullName(fullName);
-            existing.setRole(role);
-            return userRepository.save(existing);
+            return existing;
         }
 
         User newUser = User.builder()
                 .externalSubject(sub)
-                .email(email)
-                .fullName(fullName)
                 .role(role)
                 .active(true)
                 .build();

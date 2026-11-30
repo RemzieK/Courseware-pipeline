@@ -1,6 +1,7 @@
 package bg.tu.unicloud.service;
 
 import bg.tu.unicloud.dto.CourseProgressResponse;
+import bg.tu.unicloud.dto.CourseReadSummaryResponse;
 import bg.tu.unicloud.dto.ReadMarkResponse;
 import bg.tu.unicloud.exception.AccessForbiddenException;
 import bg.tu.unicloud.exception.ResourceNotFoundException;
@@ -12,6 +13,7 @@ import bg.tu.unicloud.model.Role;
 import bg.tu.unicloud.model.User;
 import bg.tu.unicloud.repository.MaterialRepository;
 import bg.tu.unicloud.repository.ReadMarkRepository;
+import bg.tu.unicloud.security.AuthenticatedUser;
 import bg.tu.unicloud.security.CurrentUserService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -113,6 +115,20 @@ public class ReadMarkService {
                 .progressPercentage(Math.round(progressPct * 10.0) / 10.0)
                 .readMarks(dtos)
                 .build();
+    }
+
+    @Transactional(readOnly = true)
+    public CourseReadSummaryResponse getCourseReadSummary(UUID courseId) {
+        AuthenticatedUser currentUser = currentUserService.requireAuthenticatedUser();
+        if (currentUser.getRole() != Role.DEAN) {
+            throw new AccessForbiddenException("Обобщена статистика е достъпна само за ролята DEAN.");
+        }
+
+        Course course = courseService.getCourseEntity(courseId);
+        return new CourseReadSummaryResponse(
+                course.getId(),
+                course.getCode(),
+                readMarkRepository.getMaterialReadSummariesByCourseId(courseId, Role.STUDENT));
     }
 
     public ReadMarkResponse mapToResponse(ReadMark readMark) {

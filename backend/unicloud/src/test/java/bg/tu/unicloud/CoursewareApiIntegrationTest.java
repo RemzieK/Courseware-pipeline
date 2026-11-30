@@ -117,8 +117,6 @@ class CoursewareApiIntegrationTest {
     private String getTestToken(String username, String role, String email, String sub) {
         return jwtTokenService.createToken(
                 sub,
-                email,
-                username,
                 role,
                 List.of(101L),
                 3600

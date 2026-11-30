@@ -29,7 +29,7 @@ public class CustomOidcUserService extends OidcUserService {
                 authenticatedUser.getAuthorities(),
                 oidcUser.getIdToken(),
                 oidcUser.getUserInfo(),
-                "email"
+                "sub"
         );
     }
 }

@@ -19,6 +19,10 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -62,6 +66,54 @@ class UserClaimServiceTest {
         assertThat(result.getRole()).isEqualTo(Role.STUDENT);
         assertThat(result.getEmail()).isEqualTo("student1@tu-sofia.bg");
         assertThat(result.getCourses()).containsExactly(101L, 205L);
+    }
+
+    @Test
+    @DisplayName("Ignores email and name claims when creating a user")
+    void testProfileClaimsAreNotPersisted() {
+        Map<String, Object> claims = Map.of(
+                "sub", "usr-private-profile",
+                "email", "private@example.test",
+                "name", "Private Name",
+                "role", "STUDENT"
+        );
+        when(userRepository.findByExternalSubject("usr-private-profile")).thenReturn(Optional.empty());
+        when(userRepository.save(any(User.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        AuthenticatedUser result = userClaimService.mapAndSynchronizeUser(claims);
+
+        assertThat(result.getExternalSubject()).isEqualTo("usr-private-profile");
+        assertThat(result.getEmail()).isNull();
+        assertThat(result.getFullName()).isNull();
+        verify(userRepository, never()).findByEmail(anyString());
+        verify(userRepository).save(argThat(user ->
+                user.getEmail() == null && user.getFullName() == null));
+    }
+
+    @Test
+    @DisplayName("Does not overwrite stored profile fields from token claims")
+    void testProfileClaimsDoNotOverwriteStoredUser() {
+        User user = User.builder()
+                .id(UUID.randomUUID())
+                .externalSubject("usr-existing")
+                .email("stored@example.test")
+                .fullName("Stored Name")
+                .role(Role.STUDENT)
+                .active(true)
+                .build();
+        when(userRepository.findByExternalSubject("usr-existing")).thenReturn(Optional.of(user));
+
+        AuthenticatedUser result = userClaimService.mapAndSynchronizeUser(Map.of(
+                "sub", "usr-existing",
+                "email", "token@example.test",
+                "name", "Token Name",
+                "role", "STUDENT"
+        ));
+
+        assertThat(result.getEmail()).isEqualTo("stored@example.test");
+        assertThat(result.getFullName()).isEqualTo("Stored Name");
+        verify(userRepository, never()).save(any(User.class));
+        verify(userRepository, never()).findByEmail(anyString());
     }
 
     @Test
@@ -116,7 +168,6 @@ class UserClaimServiceTest {
                 .build();
 
         when(userRepository.findByExternalSubject("usr-inactive")).thenReturn(Optional.of(inactiveUser));
-        when(userRepository.save(any(User.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
         assertThatThrownBy(() -> userClaimService.mapAndSynchronizeUser(claims))
                 .isInstanceOf(AccessForbiddenException.class)
