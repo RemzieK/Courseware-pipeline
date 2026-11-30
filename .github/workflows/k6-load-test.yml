@@ -1,0 +1,23 @@
+name: k6 Load Test
+
+# UC-45: runs the "catalog -> course -> material -> read mark" scenario against a full
+# docker-compose stack with SLO thresholds from docs/SLA.md. Manual/scheduled, not on every
+# PR, so routine builds stay fast - "ръчно с един скрипт" also applies here: this job just
+# calls scripts/run-k6-scenario.sh, the same single script a person runs locally.
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '0 3 * * 1' # weekly, Monday 03:00 UTC
+
+jobs:
+  k6:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Run k6 scenario
+        run: bash scripts/run-k6-scenario.sh
+
+      - name: Dump backend logs on failure
+        if: failure()
+        run: docker compose -f docker-compose.yml -f docker-compose.k6.yml logs --tail=200
