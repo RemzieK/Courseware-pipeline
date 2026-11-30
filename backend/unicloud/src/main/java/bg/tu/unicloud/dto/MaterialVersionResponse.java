@@ -48,4 +48,10 @@ public class MaterialVersionResponse {
 
     @Schema(description = "Дата и час на качване (UTC)", example = "2026-11-15T10:30:00Z")
     private Instant uploadedAt;
+
+    @Schema(description = "UC-74: брой страници (само за обработени PDF файлове)", example = "12")
+    private Integer pageCount;
+
+    @Schema(description = "UC-74: продължителност в секунди (само за обработени видео файлове)", example = "245")
+    private Integer durationSeconds;
 }

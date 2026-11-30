@@ -4,6 +4,7 @@ import bg.tu.unicloud.model.Course;
 import bg.tu.unicloud.model.Lesson;
 import bg.tu.unicloud.model.Material;
 import bg.tu.unicloud.model.Module;
+import bg.tu.unicloud.model.ProcessingStatus;
 import bg.tu.unicloud.model.Tag;
 import bg.tu.unicloud.model.User;
 import jakarta.persistence.criteria.CriteriaBuilder;
@@ -118,6 +119,10 @@ public final class SearchSpecification {
             // Hidden materials are not searchable
             predicates.add(cb.isFalse(root.get("hidden")));
 
+            // UC-74: a material whose file hasn't finished processing (or was rejected)
+            // has no reliable extracted text yet and must not surface in search.
+            predicates.add(cb.equal(root.get("processingStatus"), ProcessingStatus.PUBLISHED));
+
             // Traverse the hierarchy to reach the parent Course and its teacher
             Join<Material, Lesson> lessonJoin = root.join("lesson", JoinType.INNER);
             Join<Lesson, Module> moduleJoin = lessonJoin.join("module", JoinType.INNER);
@@ -127,7 +132,13 @@ public final class SearchSpecification {
             if (q != null) {
                 predicates.add(cb.or(
                         similarityPredicate(cb, root.get("title"), q),
-                        similarityPredicate(cb, root.get("description"), q)));
+                        similarityPredicate(cb, root.get("description"), q),
+                        // UC-74: PDF text extracted at upload time is also searchable. A plain
+                        // case-insensitive substring match is used here instead of pg_trgm
+                        // similarity: trigram similarity scores poorly against a short query
+                        // inside a long document body, while a substring match reliably finds
+                        // the keyword regardless of document length.
+                        cb.like(cb.lower(root.get("extractedText")), "%" + q.toLowerCase() + "%")));
             }
 
             if (discipline != null) {

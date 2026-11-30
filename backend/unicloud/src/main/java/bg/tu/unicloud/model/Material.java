@@ -70,6 +70,24 @@ public class Material {
     @Column(name = "is_hidden", nullable = false)
     private boolean hidden = false;
 
+    /**
+     * UC-74: materials with an uploaded file (PDF, video) go UPLOADED -> PROCESSING ->
+     * PUBLISHED/REJECTED. Materials with nothing to process (video links, plain notes)
+     * default straight to PUBLISHED, matching pre-UC-74 behaviour.
+     */
+    @Builder.Default
+    @NotNull
+    @Enumerated(EnumType.STRING)
+    @Column(name = "processing_status", length = 20, nullable = false)
+    private ProcessingStatus processingStatus = ProcessingStatus.PUBLISHED;
+
+    @Column(name = "extracted_text", columnDefinition = "TEXT")
+    private String extractedText;
+
+    @Size(max = 500)
+    @Column(name = "processing_error", length = 500)
+    private String processingError;
+
     @CreationTimestamp
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;

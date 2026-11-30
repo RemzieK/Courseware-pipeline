@@ -73,6 +73,14 @@ public class MaterialVersion {
     @Column(name = "storage_path", length = 1000)
     private String storagePath;
 
+    /** UC-74: page count for processed PDFs, null otherwise. */
+    @Column(name = "page_count")
+    private Integer pageCount;
+
+    /** UC-74: duration in seconds for processed videos (ffprobe), null otherwise. */
+    @Column(name = "duration_seconds")
+    private Integer durationSeconds;
+
     @NotNull
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "uploaded_by", nullable = false)

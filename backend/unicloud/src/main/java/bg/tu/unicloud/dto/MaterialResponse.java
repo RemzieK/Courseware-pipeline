@@ -1,6 +1,7 @@
 package bg.tu.unicloud.dto;
 
 import bg.tu.unicloud.model.MaterialType;
+import bg.tu.unicloud.model.ProcessingStatus;
 import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -59,4 +60,11 @@ public class MaterialResponse {
 
     @Schema(description = "Дата и час на последна промяна (UTC)", example = "2026-11-20T14:00:00Z")
     private Instant updatedAt;
+
+    @Schema(description = "UC-74: статус на обработка на файла на материала", example = "PUBLISHED",
+            allowableValues = {"UPLOADED", "PROCESSING", "PUBLISHED", "REJECTED"})
+    private ProcessingStatus processingStatus;
+
+    @Schema(description = "UC-74: причина за отхвърляне при processingStatus=REJECTED", example = "null")
+    private String processingError;
 }

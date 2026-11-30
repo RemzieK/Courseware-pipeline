@@ -20,7 +20,7 @@ public class FileValidationService {
     public static final long MAX_FILE_SIZE = 50 * 1024 * 1024L; // 50 MB
 
     private static final Set<String> ALLOWED_EXTENSIONS = Set.of(
-            "pdf", "pptx", "ppt", "docx", "doc", "png", "jpg", "jpeg"
+            "pdf", "pptx", "ppt", "docx", "doc", "png", "jpg", "jpeg", "mp4"
     );
 
     private static final Set<String> PROHIBITED_EXTENSIONS = Set.of(
@@ -128,6 +128,13 @@ public class FileValidationService {
                     throw new UnsupportedFileTypeException("Файлът няма валиден Microsoft Office хедър.");
                 }
             }
+            case "mp4" -> {
+                // ISO base media file format (MP4): bytes 4-7 are the ASCII box type "ftyp".
+                if (bytesRead < 8 ||
+                        header[4] != 0x66 || header[5] != 0x74 || header[6] != 0x79 || header[7] != 0x70) {
+                    throw new UnsupportedFileTypeException("Файлът няма валиден MP4 хедър (ftyp).");
+                }
+            }
             default -> throw new UnsupportedFileTypeException("Неподдържан файлов формат: " + extension);
         }
     }
@@ -145,6 +152,7 @@ public class FileValidationService {
             case "doc" -> "application/msword";
             case "png" -> "image/png";
             case "jpg", "jpeg" -> "image/jpeg";
+            case "mp4" -> "video/mp4";
             default -> "application/octet-stream";
         };
     }
