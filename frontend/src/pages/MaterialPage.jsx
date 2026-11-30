@@ -368,7 +368,10 @@ function MaterialPage() {
         )}
       </div>
 
-      <MaterialReadStatus material={material} />
+      <MaterialReadStatus
+        material={material}
+        versions={versions}
+      />
 
       {canManageMaterial && material.type !== "VIDEO_LINK" && (
         <div className="card material-version-section">

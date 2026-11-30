@@ -182,7 +182,10 @@ function CourseDetailsPage() {
                       <ul className="material-list">
                         {lesson.materials.map((material) => (
                           <li key={material.id}>
-                            <Link to={`/materials/${material.id}`}>
+                            <Link
+                              to={`/materials/${material.id}`}
+                              state={{ courseId: course.id }}
+                            >
                               {material.title}
                             </Link>
                             <span className="muted">
