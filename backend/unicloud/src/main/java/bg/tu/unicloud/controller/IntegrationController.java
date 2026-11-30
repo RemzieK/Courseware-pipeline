@@ -1,7 +1,9 @@
 package bg.tu.unicloud.controller;
 
 import bg.tu.unicloud.dto.AssignmentIntegrationResponse;
+import bg.tu.unicloud.dto.CourseMaterialCountResponse;
 import bg.tu.unicloud.dto.PagedResponse;
+import bg.tu.unicloud.exception.BadRequestException;
 import bg.tu.unicloud.service.IntegrationService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.media.Content;
@@ -9,11 +11,16 @@ import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.CacheControl;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+
+import java.util.Arrays;
+import java.util.List;
+import java.util.concurrent.TimeUnit;
 
 @RestController
 @RequestMapping("/api/v1/integrations")
@@ -22,6 +29,38 @@ import org.springframework.web.bind.annotation.RestController;
 public class IntegrationController {
 
     private final IntegrationService integrationService;
+
+    @GetMapping("/courses/materials/count")
+    @Operation(
+            summary = "Брой публикувани материали по външни курсoви оферти",
+            description = "Изисква роля SERVICE или ADMIN.")
+    public ResponseEntity<List<CourseMaterialCountResponse>> getCourseMaterialCounts(
+            @RequestParam List<String> courseOfferingIds) {
+        if (courseOfferingIds == null || courseOfferingIds.isEmpty()) {
+            throw new BadRequestException("Параметърът courseOfferingIds е задължителен.");
+        }
+
+        List<Long> ids;
+        try {
+            ids = courseOfferingIds.stream()
+                    .flatMap(value -> Arrays.stream(value.split(",")))
+                    .map(String::trim)
+                    .filter(value -> !value.isBlank())
+                    .map(Long::parseLong)
+                    .distinct()
+                    .toList();
+        } catch (NumberFormatException e) {
+            throw new BadRequestException("courseOfferingIds трябва да съдържа само цели числа.");
+        }
+
+        if (ids.isEmpty()) {
+            throw new BadRequestException("Параметърът courseOfferingIds не може да бъде празен.");
+        }
+
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.maxAge(300, TimeUnit.SECONDS).cachePublic())
+                .body(integrationService.getCourseMaterialCounts(ids));
+    }
 
     @GetMapping("/assignments")
     @Operation(

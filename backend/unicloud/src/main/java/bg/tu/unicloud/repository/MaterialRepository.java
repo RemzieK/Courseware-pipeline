@@ -69,4 +69,17 @@ public interface MaterialRepository extends JpaRepository<Material, UUID>, JpaSp
                         "JOIN mod.course c " +
                         "WHERE c.id = :courseId AND m.hidden = false")
         long countNonHiddenMaterialsByCourseId(@Param("courseId") UUID courseId);
+
+        @Query("""
+                        SELECT c.externalCourseOfferingId, COUNT(m), MAX(m.updatedAt)
+                        FROM Material m
+                        JOIN m.lesson l
+                        JOIN l.module mod
+                        JOIN mod.course c
+                        WHERE c.externalCourseOfferingId IN :courseOfferingIds
+                          AND m.hidden = false
+                        GROUP BY c.externalCourseOfferingId
+                        """)
+        List<Object[]> countPublishedMaterialsByCourseOfferingIds(
+                        @Param("courseOfferingIds") List<Long> courseOfferingIds);
 }

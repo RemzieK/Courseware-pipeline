@@ -61,6 +61,18 @@ public class AuthService {
             fullName = fullName != null ? fullName : "Системен Администратор";
             sub = sub != null ? sub : "usr-admin-1";
             courses = courses != null ? courses : List.of();
+        } else if ("dean1".equalsIgnoreCase(username)) {
+            role = role != null ? role : "DEAN";
+            email = email != null ? email : "dean1@tu-sofia.bg";
+            fullName = fullName != null ? fullName : "Декан Първи";
+            sub = sub != null ? sub : "usr-dean-1";
+            courses = courses != null ? courses : List.of();
+        } else if ("inspector1".equalsIgnoreCase(username)) {
+            role = role != null ? role : "INSPECTOR";
+            email = email != null ? email : "inspector1@tu-sofia.bg";
+            fullName = fullName != null ? fullName : "Инспектор Първи";
+            sub = sub != null ? sub : "usr-inspector-1";
+            courses = courses != null ? courses : List.of();
         } else if ("service-judge".equalsIgnoreCase(username)) {
             role = role != null ? role : "SERVICE";
             email = email != null ? email : "judge@autojudge.tu-sofia.bg";

@@ -49,6 +49,7 @@ public class MaterialService {
     @Transactional(readOnly = true)
     public List<MaterialResponse> getMaterialsByLesson(UUID lessonId) {
         Lesson lesson = lessonService.getLessonEntity(lessonId);
+        courseService.checkStudentCourseAccess(lesson.getModule().getCourse());
         boolean canSeeHidden = canViewHidden(lesson.getModule().getCourse());
 
         List<Material> materials = canSeeHidden
@@ -63,6 +64,7 @@ public class MaterialService {
         Material material = materialRepository.findByIdWithDetails(materialId)
                 .orElseThrow(() -> new ResourceNotFoundException("Материалът с ID " + materialId + " не е намерен."));
 
+        courseService.checkStudentCourseAccess(material.getLesson().getModule().getCourse());
         if (material.isHidden() && !canViewHidden(material.getLesson().getModule().getCourse())) {
             throw new ResourceNotFoundException("Материалът с ID " + materialId + " не е намерен.");
         }
@@ -227,6 +229,7 @@ public class MaterialService {
     @Transactional(readOnly = true)
     public List<MaterialVersionResponse> getVersions(UUID materialId) {
         Material material = getMaterialEntity(materialId);
+        courseService.checkStudentCourseAccess(material.getLesson().getModule().getCourse());
         if (material.isHidden() && !canViewHidden(material.getLesson().getModule().getCourse())) {
             throw new ResourceNotFoundException("Материалът с ID " + materialId + " не е намерен.");
         }
@@ -238,6 +241,7 @@ public class MaterialService {
     @Transactional(readOnly = true)
     public MaterialVersionResponse getFileMetadata(UUID materialId, Integer version) {
         Material material = getMaterialEntity(materialId);
+        courseService.checkStudentCourseAccess(material.getLesson().getModule().getCourse());
 
         Optional<AuthenticatedUser> authUserOpt = currentUserService.getAuthenticatedUser();
         if (authUserOpt.isPresent()) {
@@ -264,6 +268,7 @@ public class MaterialService {
     @Transactional(readOnly = true)
     public DownloadFileResult downloadFile(UUID materialId, Integer version) {
         Material material = getMaterialEntity(materialId);
+        courseService.checkStudentCourseAccess(material.getLesson().getModule().getCourse());
 
         Optional<AuthenticatedUser> authUserOpt = currentUserService.getAuthenticatedUser();
         if (authUserOpt.isPresent()) {
@@ -316,8 +321,14 @@ public class MaterialService {
             return true;
         }
         Optional<AuthenticatedUser> authUser = currentUserService.getAuthenticatedUser();
-        if (authUser.isPresent() && authUser.get().getRole() == Role.TEACHER) {
-            return course.getTeacher().getId().equals(authUser.get().getId());
+        if (authUser.isPresent()) {
+            Role role = authUser.get().getRole();
+            if (role == Role.TEACHER) {
+                return course.getTeacher().getId().equals(authUser.get().getId());
+            }
+            if (role == Role.DEAN || role == Role.INSPECTOR) {
+                return true;
+            }
         }
         return false;
     }

@@ -102,15 +102,24 @@ class CoursewareApiIntegrationTest {
     }
 
     @Test
-    @DisplayName("Token with unsupported role (DEAN/INSPECTOR) returns 403 Forbidden")
-    void testUnsupportedRoleRejection() throws Exception {
+    @DisplayName("DEAN token is accepted and retains read-only access")
+    void testDeanRoleAcceptance() throws Exception {
         String deanToken = getTestToken("dean1", "DEAN", "dean1@tu-sofia.bg", "usr-dean-1");
 
         mockMvc.perform(get("/api/v1/courses")
                         .header("Authorization", "Bearer " + deanToken))
-                .andExpect(status().isForbidden())
-                .andExpect(jsonPath("$.status").value(403))
-                .andExpect(jsonPath("$.error").value("FORBIDDEN"));
+                .andExpect(status().isOk());
+
+        mockMvc.perform(post("/api/v1/courses")
+                        .header("Authorization", "Bearer " + deanToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(CourseCreateRequest.builder()
+                                .code("DEAN-" + UUID.randomUUID())
+                                .title("Непозволена промяна")
+                                .discipline("CS")
+                                .semester("2026W")
+                                .build())))
+                .andExpect(status().isForbidden());
     }
 
     @Test
