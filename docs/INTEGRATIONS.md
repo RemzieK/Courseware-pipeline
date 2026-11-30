@@ -1,4 +1,4 @@
-# Интеграционни адаптери (UC-44)
+# Интеграционни адаптери (UC-44, UC-75)
 
 Този документ обобщава трите интеграционни посоки на UniCloud от гледна точка на кода (SE 3): вход от Екип 1, задачи към Екип 3 и събития към Екип 4. Пълният договорен формат е в `API_CONTRACTS.md` (раздели 3, 4 и 5); тук е само как е реализиран в backend-а и как се демонстрира.
 
@@ -31,7 +31,8 @@
 | `material.read` | студент извиква `PUT /materials/{id}/read` | `ReadMarkService.markAsRead` |
 | `material.unread` | студент извиква `DELETE /materials/{id}/read` | `ReadMarkService.unmarkAsRead` |
 | `material.viewed` | автентикиран потребител извиква `GET /materials/{id}`; най-много едно събитие на студент+материал за 30 минути | `MaterialService.getMaterialById` |
-| `material.uploaded` | **не е свързано в UC-44** – в `API_CONTRACTS.md` §6 (6ж) е маркирано като P2; остава за отделна задача | — |
+| `material.published` | материал без `hidden` се създава, или скрит материал бива разкрит (`hidden: true → false`) – без `userId`, събитие за съдържание, не за студент | `MaterialService.createMaterial` / `updateMaterial` |
+| `material.uploaded` | **не е свързано** – в `API_CONTRACTS.md` §6 (6ж) е маркирано като P2; остава за отделна задача | — |
 
 `GET /materials/{id}` е публичен ендпойнт (достъпен и анонимно за каталога) – събитие `viewed` се пише само когато има автентикиран потребител, защото анонимна заявка няма чия самоличност да бъде псевдонимизирана.
 
@@ -68,17 +69,29 @@
 | `X-UniCloud-Timestamp` | Unix секунди на изпращането |
 | `X-UniCloud-Signature` | `sha256=` + HMAC-SHA256 (hex) на `<timestamp>.<точното изпратено тяло>` със **споделената** тайна (`integrations.team4.signing-secret` / env `TEAM4_WEBHOOK_SECRET`) |
 
-При `2xx` събитието минава в `DELIVERED`. При грешка/timeout: `retryCount++`, `lastError` се пази, следва ново опитване след 10 s; след 3 неуспешни опита събитието минава в `FAILED` и чака ръчно повторно пускане. Пълната схема с експоненциално изчакване (10 s / 1 min / 5 min / ...) и dead-letter е **UC-75 (Седмица 2)** – тя надгражда същата `integration_events` таблица, не я заменя.
+При `2xx` събитието минава в `DELIVERED`. При грешка/timeout следва експоненциално изчакване по `API_CONTRACTS.md` §5.4: **10 s, 1 min, 5 min, после на всеки 15 min**, докато изтекат **24 часа** от `occurredAt` – тогава събитието минава в `FAILED` (dead letter), но **никога не се изтрива**.
+
+`retry_count` има ограничение в базата (`CHECK ... BETWEEN 0 AND 3`), затова колоната спира да се увеличава след третия неуспешен опит (10s→1min→5min); 15-минутният повтарящ се период продължава **без** да пипа `retryCount` – `IntegrationEventRepository.findDispatchableEvents` не филтрира по `retryCount`, само по `status`/`nextRetryAt`, затова "наситените" редове продължават да се вземат.
+
+**Ръчно повторно пускане (dead letter):** `POST /api/v1/integrations/team4-events/dead-letters/resubmit` (само `ADMIN`) връща всички `FAILED` събития обратно в `PENDING` с нулиран брояч и опресняван `occurredAt` (нов 24-часов прозорец) – нищо не е загубено. Вижда се в `Team4WebhookDispatcher.resubmitDeadLetters()`.
 
 **Кога се изпраща:** `Team4DispatchScheduler` (`@Scheduled`, период `integrations.team4.dispatcher.fixed-delay-ms`, по подразбиране 15 s) извиква `Team4WebhookDispatcher.dispatchPendingEvents()`. Може да се изключи с `integrations.team4.dispatcher.enabled=false` (напр. в тестове, за да не се надбягва с проверките).
 
-### 3.5 Критерий за приемане на UC-44: „поне едно събитие, реално или с фалшив адрес“
+**Без дублирани (`eventId`):** всеки ред пази ОДИН `eventId`, генериран веднъж при създаването му – при всеки повторен опит се изпраща СЪЩИЯТ `eventId` (не се създава нов ред), затова де-дупликацията на страната на Екип 4 по `eventId` работи коректно дори след множество неуспешни опити.
+
+### 3.5 Критерии за приемане
+
+**UC-44 (Седмица 1) – „поне едно събитие, реално или с фалшив адрес“:**
 
 Екип 4 все още не е изпратил реалния адрес на приемника (`API_CONTRACTS.md` §6, въпрос 4), затова:
 
 - `integrations.team4.webhook-url` по подразбиране е плейсхолдър адрес (`https://events.team4.unicloud.tu-sofia.bg/webhook`), заменим с env `TEAM4_WEBHOOK_URL` в деня, в който получим реалния.
 - Механизмът е изцяло функционален и тестван end-to-end: студент отбелязва материал → ред в `integration_events` → `Team4WebhookDispatcher` подписва и изпраща `POST` (в теста – към локален mock приемник, виж `CoursewareApiIntegrationTest#testTeam4IntegrationEventRecordedAndDispatched`) → събитието минава в `DELIVERED`.
 - Демо: отвори материал → отбележи като прочетен → провери реда в `integration_events` (статус `PENDING` → `DELIVERED` след следващия цикъл на `Team4DispatchScheduler`, или веднага след ръчно извикване на `dispatchPendingEvents()`).
+
+**UC-75 (Седмица 2) – „при спрян Екип 4 събитията чакат и се доставят след възстановяване, без загубени и без дублирани“:**
+
+Тествано end-to-end с mock приемник, който временно връща `503` (`CoursewareApiIntegrationTest#testTeam4RetriesWithBackoffAndDeliversAfterRecovery`): събитие → 2 неуспешни опита (backoff 10s, 1min) докато Екип 4 е "свален" → приемникът се "връща" → доставка при следващия опит, статус `DELIVERED`, **един и същ** `eventId` във всичките 3 опита, **един** ред в `integration_events` през цялото време. Отделен тест (`testTeam4DeadLettersAfter24hAndResubmits`) доказва, че събитие на 25+ часа без доставка минава в `FAILED`, редът не се изтрива, и `resubmitDeadLetters()` го връща в `PENDING` за нов 24-часов цикъл.
 
 ### 3.6 Конфигурация
 

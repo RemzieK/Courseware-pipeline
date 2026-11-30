@@ -22,23 +22,32 @@ import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
 import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.HexFormat;
+import java.util.List;
 
 /**
  * Sends pending {@link IntegrationEvent} rows to Team 4's webhook, signed per
- * docs/API_CONTRACTS.md section 5.2. This is the week-1 (UC-44) delivery mechanism: a single
- * attempt per dispatch pass with a simple fixed retry delay. The full exponential backoff /
- * dead-letter schedule described in section 5.4 is UC-75 (week 2) and builds on the same
- * {@code integration_events} outbox rows.
+ * docs/API_CONTRACTS.md section 5.2, with the exponential backoff and dead-letter schedule from
+ * section 5.4 (UC-75): retries at 10s, 1min, 5min, 15min, then every 15min until 24h have
+ * elapsed since the event occurred, at which point it becomes a dead letter (status FAILED) -
+ * never deleted, and {@link #resubmitDeadLetters()} brings it back for another round.
+ * <p>
+ * {@code retry_count} is capped at 3 by a DB CHECK constraint, so once the first three stages
+ * (10s/1min/5min) are exhausted the column simply stops incrementing while the 15-minute
+ * repeat phase continues - {@code IntegrationEventRepository.findDispatchableEvents} doesn't
+ * filter on retryCount, only on status/nextRetryAt, so capped rows keep being picked up.
  */
 @Slf4j
 @Service
 public class Team4WebhookDispatcher {
 
     private static final int MAX_BATCH_SIZE = 20;
-    private static final int RETRY_BACKOFF_SECONDS = 10;
-    private static final int MAX_RETRY_COUNT = 3;
+    // 10s, 1min, 5min, then 15min repeating (docs/API_CONTRACTS.md §5.4).
+    private static final int[] RETRY_DELAYS_SECONDS = {10, 60, 300, 900};
+    private static final int MAX_RETRY_COUNT = 3; // matches chk_integration_events_retry_count
+    private static final Duration DEAD_LETTER_AFTER = Duration.ofHours(24);
     private static final String HMAC_ALGORITHM = "HmacSHA256";
 
     private final IntegrationEventRepository integrationEventRepository;
@@ -122,15 +131,60 @@ public class Team4WebhookDispatcher {
     }
 
     private void markFailed(IntegrationEvent event, String error) {
-        event.setRetryCount(event.getRetryCount() + 1);
+        Instant now = Instant.now();
         event.setLastError(error);
-        event.setNextRetryAt(Instant.now().plusSeconds(RETRY_BACKOFF_SECONDS));
-        if (event.getRetryCount() >= MAX_RETRY_COUNT) {
+
+        if (Duration.between(event.getOccurredAt(), now).compareTo(DEAD_LETTER_AFTER) >= 0) {
             event.setStatus(IntegrationEventStatus.FAILED);
+            event.setNextRetryAt(null);
+            integrationEventRepository.save(event);
+            log.error("Team4 event moved to dead letter after {}h without delivery: eventId={}, error={}",
+                    DEAD_LETTER_AFTER.toHours(), event.getEventId(), error);
+            return;
         }
+
+        int currentRetryCount = event.getRetryCount();
+        int delaySeconds;
+        if (currentRetryCount < MAX_RETRY_COUNT) {
+            delaySeconds = RETRY_DELAYS_SECONDS[currentRetryCount];
+            event.setRetryCount(currentRetryCount + 1);
+        } else {
+            delaySeconds = RETRY_DELAYS_SECONDS[RETRY_DELAYS_SECONDS.length - 1];
+        }
+        event.setNextRetryAt(now.plusSeconds(delaySeconds));
         integrationEventRepository.save(event);
-        log.warn("Team4 event dispatch failed: eventId={}, retryCount={}, error={}",
-                event.getEventId(), event.getRetryCount(), error);
+        log.warn("Team4 event dispatch failed, next retry in {}s: eventId={}, retryCount={}, error={}",
+                delaySeconds, event.getEventId(), event.getRetryCount(), error);
+    }
+
+    /**
+     * Resubmits every dead-letter (FAILED) event: back to PENDING with the retry schedule reset,
+     * so it gets another full 24h of attempts. "Повторно пускане" per docs/API_CONTRACTS.md §5.4 -
+     * nothing is ever deleted, so a dead letter is never actually lost.
+     * <p>
+     * {@code occurredAt} (the dead-letter clock's starting point) is reset to now - without
+     * this, the very next failed attempt would see the original occurrence is still &gt;24h in
+     * the past and immediately dead-letter it again. The original action's payload JSON already
+     * carries its real {@code occurredAt}, unaffected by this bookkeeping reset.
+     *
+     * @return how many events were resubmitted
+     */
+    @Transactional
+    public int resubmitDeadLetters() {
+        List<IntegrationEvent> deadLetters = integrationEventRepository.findByStatus(IntegrationEventStatus.FAILED);
+        Instant now = Instant.now();
+        for (IntegrationEvent event : deadLetters) {
+            event.setStatus(IntegrationEventStatus.PENDING);
+            event.setRetryCount(0);
+            event.setNextRetryAt(null);
+            event.setOccurredAt(now);
+            event.setLastError(null);
+        }
+        integrationEventRepository.saveAll(deadLetters);
+        if (!deadLetters.isEmpty()) {
+            log.info("Resubmitted {} Team4 dead-letter event(s)", deadLetters.size());
+        }
+        return deadLetters.size();
     }
 
     private String hmacHex(String value) {

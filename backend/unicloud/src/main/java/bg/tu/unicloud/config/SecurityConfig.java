@@ -57,6 +57,10 @@ public class SecurityConfig {
                                                                 "/api/v1/auth/**")
                                                 .permitAll()
 
+                                                // UC-75: dead-letter resubmit is an operator action, not AutoJudge's
+                                                .requestMatchers(HttpMethod.POST, "/api/v1/integrations/team4-events/dead-letters/resubmit")
+                                                .hasRole("ADMIN")
+
                                                 // Integrations for Service (AutoJudge) and Admin
                                                 .requestMatchers("/api/v1/integrations/**")
                                                 .hasAnyRole("SERVICE", "ADMIN")

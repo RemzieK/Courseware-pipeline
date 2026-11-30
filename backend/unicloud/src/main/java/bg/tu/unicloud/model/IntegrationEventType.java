@@ -4,7 +4,8 @@ public enum IntegrationEventType {
     MATERIAL_VIEWED("material.viewed"),
     MATERIAL_READ("material.read"),
     MATERIAL_UNREAD("material.unread"),
-    MATERIAL_UPLOADED("material.uploaded");
+    MATERIAL_UPLOADED("material.uploaded"),
+    MATERIAL_PUBLISHED("material.published");
 
     private final String value;
 

@@ -142,6 +142,14 @@ public class MaterialService {
         }
 
         log.info("Material created: id={}, lessonId={}, type={}", saved.getId(), lessonId, saved.getType());
+
+        // "Published" = visible to students the moment it exists (docs/API_CONTRACTS.md §5.4) -
+        // this codebase has no async processing pipeline yet, so creation itself is "finished
+        // processing" for a non-hidden material.
+        if (!saved.isHidden()) {
+            team4EventPublisher.recordMaterialPublished(saved);
+        }
+
         return mapToResponse(saved);
     }
 
@@ -159,6 +167,7 @@ public class MaterialService {
         if (request.getVideoUrl() != null) {
             material.setVideoUrl(request.getVideoUrl());
         }
+        boolean wasHidden = material.isHidden();
         if (request.getHidden() != null) {
             material.setHidden(request.getHidden());
         }
@@ -168,6 +177,12 @@ public class MaterialService {
 
         Material updated = materialRepository.save(material);
         log.info("Material updated: id={}", updated.getId());
+
+        // Transition from hidden -> visible is also a "publish" (docs/API_CONTRACTS.md §5.4).
+        if (wasHidden && !updated.isHidden()) {
+            team4EventPublisher.recordMaterialPublished(updated);
+        }
+
         return mapToResponse(updated);
     }
 
