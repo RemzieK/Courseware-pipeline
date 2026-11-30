@@ -513,8 +513,7 @@ class CoursewareApiIntegrationTest {
                         .content(objectMapper.writeValueAsString(request)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.token").isNotEmpty())
-                .andExpect(jsonPath("$.role").value("STUDENT"))
-                .andExpect(jsonPath("$.email").value("student1@tu-sofia.bg"));
+                .andExpect(jsonPath("$.role").value("STUDENT"));
     }
 
     @Test
@@ -894,8 +893,7 @@ class CoursewareApiIntegrationTest {
         // test needs its own offering id and a matching enrollment claim, built directly.
         long courseOfferingId = 104499L;
         String studentToken = jwtTokenService.createToken(
-                "usr-student-uc44", "studentuc44@tu-sofia.bg", "studentuc44", "STUDENT",
-                List.of(courseOfferingId), 3600);
+                "usr-student-uc44", "STUDENT", List.of(courseOfferingId), 3600);
 
         String code = "UC44-" + UUID.randomUUID().toString().substring(0, 8);
         CourseCreateRequest courseReq = CourseCreateRequest.builder()
