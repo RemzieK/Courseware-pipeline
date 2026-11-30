@@ -731,6 +731,105 @@ class CoursewareApiIntegrationTest {
     }
 
     @Test
+    @DisplayName("UC-43: Public responses are cacheable; restricted/personal responses are private, no-store")
+    void testCacheHeadersPublicVsPrivate() throws Exception {
+        String teacherToken = getTestToken("teacher1", "TEACHER", "teacher1@tu-sofia.bg", "usr-teacher-1");
+        String serviceToken = getTestToken("service-judge", "SERVICE", "judge@autojudge.tu-sofia.bg", "usr-service-judge");
+
+        String code = "UC43-" + UUID.randomUUID().toString().substring(0, 8);
+        CourseCreateRequest courseReq = CourseCreateRequest.builder()
+                .code(code)
+                .title("Cache Headers Testing")
+                .discipline("CS")
+                .semester("2026W")
+                .externalCourseOfferingId(4300L)
+                .build();
+
+        String courseJson = mockMvc.perform(post("/api/v1/courses")
+                        .header("Authorization", "Bearer " + teacherToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(courseReq)))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        UUID courseId = objectMapper.readValue(courseJson, CourseResponse.class).getId();
+
+        ModuleCreateRequest modReq = ModuleCreateRequest.builder().title("Module Cache").orderIndex(1).build();
+        String modJson = mockMvc.perform(post("/api/v1/courses/" + courseId + "/modules")
+                        .header("Authorization", "Bearer " + teacherToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(modReq)))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        UUID moduleId = objectMapper.readValue(modJson, ModuleResponse.class).getId();
+
+        LessonCreateRequest lessonReq = LessonCreateRequest.builder().title("Lesson Cache").orderIndex(1).build();
+        String lessonJson = mockMvc.perform(post("/api/v1/modules/" + moduleId + "/lessons")
+                        .header("Authorization", "Bearer " + teacherToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(lessonReq)))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        UUID lessonId = objectMapper.readValue(lessonJson, LessonResponse.class).getId();
+
+        MaterialCreateRequest materialReq = MaterialCreateRequest.builder()
+                .type(MaterialType.NOTES)
+                .title("Cache Headers Material")
+                .fileUrl("https://storage.unicloud.tu-sofia.bg/files/cache-notes.pdf")
+                .fileName("cache-notes.pdf")
+                .mimeType("application/pdf")
+                .hidden(false)
+                .build();
+
+        String materialJson = mockMvc.perform(post("/api/v1/lessons/" + lessonId + "/materials")
+                        .header("Authorization", "Bearer " + teacherToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(materialReq)))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        UUID materialId = objectMapper.readValue(materialJson, MaterialResponse.class).getId();
+
+        // Public catalog (cf-cache-status: HIT candidate) -> public, max-age=60
+        mockMvc.perform(get("/api/v1/courses"))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Cache-Control", containsString("public")))
+                .andExpect(header().string("Cache-Control", containsString("max-age=60")));
+
+        // Public material detail -> public, max-age=60
+        mockMvc.perform(get("/api/v1/materials/" + materialId))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Cache-Control", containsString("public")))
+                .andExpect(header().string("Cache-Control", containsString("max-age=60")));
+
+        // Public lesson materials list -> public, max-age=60
+        mockMvc.perform(get("/api/v1/lessons/" + lessonId + "/materials"))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Cache-Control", containsString("public")))
+                .andExpect(header().string("Cache-Control", containsString("max-age=60")));
+
+        // Public file download redirect -> public, long-lived max-age (immutable version)
+        mockMvc.perform(get("/api/v1/materials/" + materialId + "/file"))
+                .andExpect(status().isFound())
+                .andExpect(header().string("Cache-Control", containsString("public")))
+                .andExpect(header().string("Cache-Control", containsString("max-age=86400")));
+
+        // Restricted integration endpoints (SERVICE/ADMIN only) must NEVER be cached at a shared
+        // cache like Cloudflare, even though the caller is authenticated - a shared cache keyed
+        // only on the URL could otherwise leak one caller's response to another.
+        mockMvc.perform(get("/api/v1/integrations/assignments")
+                        .header("Authorization", "Bearer " + serviceToken))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Cache-Control", containsString("no-store")))
+                .andExpect(header().string("Cache-Control", containsString("private")));
+
+        mockMvc.perform(get("/api/v1/integrations/courses/materials/count")
+                        .header("Authorization", "Bearer " + serviceToken)
+                        .param("courseOfferingIds", "4300"))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Cache-Control", containsString("no-store")))
+                .andExpect(header().string("Cache-Control", containsString("private")));
+    }
+
+    @Test
     @DisplayName("UC-13: Safe upload controls reject executables (415) and oversized files (413)")
     void testFileSecurityPolicyRejections() throws Exception {
         String teacherToken = getTestToken("teacher1", "TEACHER", "teacher1@tu-sofia.bg", "usr-teacher-1");
