@@ -7,6 +7,8 @@ import lombok.Data;
 import lombok.NoArgsConstructor;
 
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.UUID;
 
 @Data
@@ -36,4 +38,8 @@ public class AssignmentIntegrationResponse {
 
     @Schema(description = "Дата и час на последна актуализация (UTC)", example = "2026-11-01T09:00:00Z")
     private Instant updatedAt;
+
+    @Schema(description = "UC-76: тестови материали (ASSIGNMENT_TESTS) за тази задача - скрити за студенти, видими за Екип 3")
+    @Builder.Default
+    private List<TestMaterialResponse> testMaterials = new ArrayList<>();
 }

@@ -86,7 +86,7 @@ erDiagram
     MATERIALS {
         uuid id PK
         uuid lesson_id FK
-        varchar type "NOTES, PRESENTATION, VIDEO_LINK, ASSIGNMENT, LITERATURE"
+        varchar type "NOTES, PRESENTATION, VIDEO_LINK, ASSIGNMENT, LITERATURE, ASSIGNMENT_TESTS"
         varchar title
         text description
         varchar video_url
@@ -250,7 +250,7 @@ erDiagram
 | --- | --- | --- | --- |
 | `id` | `UUID` | `PRIMARY KEY DEFAULT gen_random_uuid()` | Първичен ключ |
 | `lesson_id` | `UUID` | `NOT NULL, REFERENCES lessons(id) ON DELETE CASCADE` | Връзка към занятие |
-| `type` | `VARCHAR(30)` | `NOT NULL, CHECK (type IN ('NOTES', 'PRESENTATION', 'VIDEO_LINK', 'ASSIGNMENT', 'LITERATURE'))` | Категория на материала |
+| `type` | `VARCHAR(30)` | `NOT NULL, CHECK (type IN ('NOTES', 'PRESENTATION', 'VIDEO_LINK', 'ASSIGNMENT', 'LITERATURE', 'ASSIGNMENT_TESTS'))` | Категория на материала. `ASSIGNMENT_TESTS` (UC-76) е тестов архив за задача - винаги скрит за студенти, по тип |
 | `title` | `VARCHAR(255)` | `NOT NULL` | Заглавие на материала |
 | `description` | `TEXT` | `NULL` | Описание / указания |
 | `video_url` | `VARCHAR(1000)` | `NULL` | URL за видео (при тип `VIDEO_LINK`) |
@@ -268,7 +268,7 @@ erDiagram
   - `idx_materials_lesson_hidden` (B-tree) върху `(lesson_id, is_hidden)` — ключов индекс при показване на съдържание за студенти.
   - `idx_materials_type` (B-tree) върху `type` — филтриране по вид (напр. само задачи за Екип 3).
   - `idx_materials_lesson_hidden_status` (B-tree) върху `(lesson_id, is_hidden, processing_status)` — UC-74: студентите виждат само `is_hidden = false AND processing_status = 'PUBLISHED'`.
-- **Видимост за студенти (UC-67/UC-74):** материал е видим за студент само ако `is_hidden = false` **и** `processing_status = 'PUBLISHED'`; преподавателят-собственик, `ADMIN`, `DEAN` и `INSPECTOR` виждат материала независимо от статуса (както вече правят за `is_hidden`).
+- **Видимост за студенти (UC-67/UC-74/UC-76):** материал е видим за студент само ако `is_hidden = false`, `processing_status = 'PUBLISHED'` **и** `type != 'ASSIGNMENT_TESTS'`; преподавателят-собственик, `ADMIN`, `DEAN` и `INSPECTOR` виждат материала независимо от статуса/типа (както вече правят за `is_hidden`). Служебният токен на Екип 3 (`SERVICE`) вижда и сваля `ASSIGNMENT`/`ASSIGNMENT_TESTS` файлове през отделна проверка по тип в `MaterialService`, без общ достъп до скрити материали.
 
 ---
 

@@ -3,6 +3,7 @@ package bg.tu.unicloud.search;
 import bg.tu.unicloud.model.Course;
 import bg.tu.unicloud.model.Lesson;
 import bg.tu.unicloud.model.Material;
+import bg.tu.unicloud.model.MaterialType;
 import bg.tu.unicloud.model.Module;
 import bg.tu.unicloud.model.ProcessingStatus;
 import bg.tu.unicloud.model.Tag;
@@ -122,6 +123,9 @@ public final class SearchSpecification {
             // UC-74: a material whose file hasn't finished processing (or was rejected)
             // has no reliable extracted text yet and must not surface in search.
             predicates.add(cb.equal(root.get("processingStatus"), ProcessingStatus.PUBLISHED));
+
+            // UC-76: ASSIGNMENT_TESTS archives are always hidden from students, search included.
+            predicates.add(cb.notEqual(root.get("type"), MaterialType.ASSIGNMENT_TESTS));
 
             // Traverse the hierarchy to reach the parent Course and its teacher
             Join<Material, Lesson> lessonJoin = root.join("lesson", JoinType.INNER);

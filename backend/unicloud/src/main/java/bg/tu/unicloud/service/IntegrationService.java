@@ -3,9 +3,12 @@ package bg.tu.unicloud.service;
 import bg.tu.unicloud.dto.AssignmentIntegrationResponse;
 import bg.tu.unicloud.dto.CourseMaterialCountResponse;
 import bg.tu.unicloud.dto.PagedResponse;
+import bg.tu.unicloud.dto.TestMaterialResponse;
 import bg.tu.unicloud.model.Course;
 import bg.tu.unicloud.model.Material;
+import bg.tu.unicloud.model.MaterialType;
 import bg.tu.unicloud.model.MaterialVersion;
+import bg.tu.unicloud.model.ProcessingStatus;
 import bg.tu.unicloud.repository.MaterialRepository;
 import bg.tu.unicloud.util.PaginationUtils;
 import lombok.RequiredArgsConstructor;
@@ -30,12 +33,17 @@ public class IntegrationService {
     private static final Set<String> ALLOWED_SORT_FIELDS = Set.of("id", "updatedAt", "createdAt");
 
     @Transactional(readOnly = true)
-    public PagedResponse<AssignmentIntegrationResponse> getAssignments(Long courseOfferingId, Integer page, Integer size, String sort) {
+    public PagedResponse<AssignmentIntegrationResponse> getAssignments(
+            Long courseOfferingId, Instant updatedSince, Integer page, Integer size, String sort) {
         Pageable pageable = PaginationUtils.createPageable(
                 page, size, sort, ALLOWED_SORT_FIELDS, "updatedAt", Sort.Direction.DESC
         );
 
-        Page<Material> materials = materialRepository.findAssignmentsWithFilters(courseOfferingId, pageable);
+        // Postgres can't infer the bind type for a bare ":updatedSince IS NULL" check (pgjdbc
+        // parameter type inference quirk), so "no filter" is modelled as "since the epoch"
+        // instead of passing a literal null down to the query.
+        Instant effectiveUpdatedSince = updatedSince != null ? updatedSince : Instant.EPOCH;
+        Page<Material> materials = materialRepository.findAssignmentsWithFilters(courseOfferingId, effectiveUpdatedSince, pageable);
 
         List<AssignmentIntegrationResponse> dtos = materials.getContent().stream()
                 .map(this::mapToIntegrationResponse)
@@ -73,6 +81,15 @@ public class IntegrationService {
             sha256 = latest.getFileHash();
         }
 
+        // UC-76: test data archives (ASSIGNMENT_TESTS) live in the same lesson as the assignment
+        // statement they belong to - there's no separate link table for this.
+        List<TestMaterialResponse> testMaterials = m.getLesson() != null
+                ? materialRepository.findByLessonIdAndTypeAndProcessingStatus(
+                        m.getLesson().getId(), MaterialType.ASSIGNMENT_TESTS, ProcessingStatus.PUBLISHED).stream()
+                        .map(this::mapToTestMaterialResponse)
+                        .toList()
+                : List.of();
+
         return AssignmentIntegrationResponse.builder()
                 .materialId(m.getId())
                 .courseOfferingId(course != null ? course.getExternalCourseOfferingId() : null)
@@ -81,6 +98,26 @@ public class IntegrationService {
                 .fileUrl(fileUrl)
                 .sha256(sha256)
                 .updatedAt(m.getUpdatedAt())
+                .testMaterials(testMaterials)
+                .build();
+    }
+
+    private TestMaterialResponse mapToTestMaterialResponse(Material t) {
+        String fileUrl = null;
+        String sha256 = null;
+
+        if (t.getVersions() != null && !t.getVersions().isEmpty()) {
+            MaterialVersion latest = t.getVersions().get(0);
+            fileUrl = latest.getFileUrl();
+            sha256 = latest.getFileHash();
+        }
+
+        return TestMaterialResponse.builder()
+                .materialId(t.getId())
+                .title(t.getTitle())
+                .version(t.getCurrentVersion())
+                .fileUrl(fileUrl)
+                .sha256(sha256)
                 .build();
     }
 }

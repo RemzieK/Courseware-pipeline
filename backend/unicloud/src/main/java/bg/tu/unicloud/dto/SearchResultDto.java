@@ -38,6 +38,6 @@ public class SearchResultDto {
     private String teacherName;
 
     @Schema(description = "Тип на материала; null когато itemType е COURSE",
-            example = "NOTES", allowableValues = {"NOTES", "PRESENTATION", "VIDEO_LINK", "ASSIGNMENT", "LITERATURE"})
+            example = "NOTES", allowableValues = {"NOTES", "PRESENTATION", "VIDEO_LINK", "ASSIGNMENT", "LITERATURE", "ASSIGNMENT_TESTS"})
     private MaterialType materialType;
 }

@@ -21,7 +21,7 @@ public class MaterialCreateRequest {
 
     @NotNull(message = "Типът на материала е задължителен.")
     @Schema(description = "Тип на материала", example = "NOTES",
-            allowableValues = {"NOTES", "PRESENTATION", "VIDEO_LINK", "ASSIGNMENT", "LITERATURE"},
+            allowableValues = {"NOTES", "PRESENTATION", "VIDEO_LINK", "ASSIGNMENT", "LITERATURE", "ASSIGNMENT_TESTS"},
             requiredMode = Schema.RequiredMode.REQUIRED)
     private MaterialType type;
 

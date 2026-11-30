@@ -21,6 +21,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.time.Instant;
 import java.util.Arrays;
 import java.util.List;
 
@@ -71,7 +72,9 @@ public class IntegrationController {
             description = """
                     Изисква роля SERVICE или ADMIN (Bearer токен от AutoJudge).
                     Връща странициран списък с материали от тип ASSIGNMENT, опционално филтриран по courseOfferingId.
-                    Всеки запис включва SHA-256 хеш за проверка на целостта (UC-05).
+                    Всеки запис включва SHA-256 хеш за проверка на целостта (UC-05) и UC-76: масив
+                    testMaterials с тестовите архиви (ASSIGNMENT_TESTS) за същата задача.
+                    updatedSince (UC-76) връща само задачи с ново условие или нови тестове след този момент.
                     """)
     @ApiResponse(responseCode = "200", description = "Успешно извлечен списък с условия",
             content = @Content(schema = @Schema(implementation = PagedResponse.class)))
@@ -81,12 +84,13 @@ public class IntegrationController {
             content = @Content(schema = @Schema(implementation = bg.tu.unicloud.dto.ErrorResponse.class)))
     public ResponseEntity<PagedResponse<AssignmentIntegrationResponse>> getAssignments(
             @RequestParam(required = false) Long courseOfferingId,
+            @RequestParam(required = false) Instant updatedSince,
             @RequestParam(required = false, defaultValue = "0") Integer page,
             @RequestParam(required = false, defaultValue = "50") Integer size,
             @RequestParam(required = false) String sort) {
 
         PagedResponse<AssignmentIntegrationResponse> response = integrationService.getAssignments(
-                courseOfferingId, page, size, sort
+                courseOfferingId, updatedSince, page, size, sort
         );
 
         return ResponseEntity.ok()

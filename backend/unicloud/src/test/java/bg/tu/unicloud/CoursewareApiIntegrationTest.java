@@ -1499,6 +1499,139 @@ class CoursewareApiIntegrationTest {
         return bytes;
     }
 
+    /** UC-76: valid ZIP "PK\x03\x04" magic bytes for an ASSIGNMENT_TESTS test data archive upload. */
+    private static byte[] createFakeZipBytes() {
+        return new byte[]{0x50, 0x4B, 0x03, 0x04, 0, 0, 0, 0, 0, 0, 0, 0};
+    }
+
+    @Test
+    @DisplayName("UC-76: Test materials (ASSIGNMENT_TESTS) are nested under their assignment for Team 3, hidden from students")
+    void testUc76TestMaterialsExposedToTeam3AndHiddenFromStudents() throws Exception {
+        String teacherToken = getTestToken("uc76-teacher", "TEACHER", "uc76-teacher@tu-sofia.bg", "usr-uc76-teacher");
+        String serviceToken = getTestToken("uc76-service", "SERVICE", "judge@autojudge.tu-sofia.bg", "usr-uc76-service");
+        // externalCourseOfferingId has a unique DB constraint and getTestToken() always enrolls in
+        // 101 (shared with other tests), so this test uses its own offering id + matching token.
+        long courseOfferingId = 176076L;
+        String studentToken = jwtTokenService.createToken(
+                "usr-uc76-student", "STUDENT", List.of(courseOfferingId), 3600);
+
+        String code = "UC76-" + UUID.randomUUID().toString().substring(0, 8);
+        CourseCreateRequest courseReq = CourseCreateRequest.builder()
+                .code(code).title("UC-76 Assignment Tests").discipline("CS").semester("2026W")
+                .externalCourseOfferingId(courseOfferingId).build();
+        String courseJson = mockMvc.perform(post("/api/v1/courses")
+                        .header("Authorization", "Bearer " + teacherToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(courseReq)))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
+        UUID courseId = objectMapper.readValue(courseJson, CourseResponse.class).getId();
+
+        ModuleCreateRequest modReq = ModuleCreateRequest.builder().title("Module UC76").orderIndex(1).build();
+        String modJson = mockMvc.perform(post("/api/v1/courses/" + courseId + "/modules")
+                        .header("Authorization", "Bearer " + teacherToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(modReq)))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
+        UUID moduleId = objectMapper.readValue(modJson, ModuleResponse.class).getId();
+
+        LessonCreateRequest lessonReq = LessonCreateRequest.builder().title("Lesson UC76").orderIndex(1).build();
+        String lessonJson = mockMvc.perform(post("/api/v1/modules/" + moduleId + "/lessons")
+                        .header("Authorization", "Bearer " + teacherToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(lessonReq)))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
+        UUID lessonId = objectMapper.readValue(lessonJson, LessonResponse.class).getId();
+
+        // Teacher publishes the task statement (ASSIGNMENT) as a URL-referenced file.
+        MaterialCreateRequest assignmentReq = MaterialCreateRequest.builder()
+                .type(MaterialType.ASSIGNMENT)
+                .title("UC-76 Задача – Сортиране")
+                .fileUrl("https://storage.unicloud.tu-sofia.bg/files/uc76-task.pdf")
+                .fileName("uc76-task.pdf")
+                .mimeType("application/pdf")
+                .hidden(false)
+                .build();
+        String assignmentJson = mockMvc.perform(post("/api/v1/lessons/" + lessonId + "/materials")
+                        .header("Authorization", "Bearer " + teacherToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(assignmentReq)))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
+        UUID assignmentId = objectMapper.readValue(assignmentJson, MaterialResponse.class).getId();
+
+        // Teacher uploads the test data archive (ASSIGNMENT_TESTS) as a real multipart ZIP, in the
+        // same lesson. It isn't explicitly marked hidden - the type alone must hide it.
+        MockMultipartFile zipFile = new MockMultipartFile("file", "uc76-tests.zip", "application/zip", createFakeZipBytes());
+        String testMatJson = mockMvc.perform(multipart("/api/v1/lessons/" + lessonId + "/materials")
+                        .file(zipFile)
+                        .param("title", "UC-76 Тестове – Сортиране")
+                        .param("type", "ASSIGNMENT_TESTS")
+                        .header("Authorization", "Bearer " + teacherToken))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.processingStatus").value("PUBLISHED"))
+                .andReturn().getResponse().getContentAsString();
+        UUID testMaterialId = objectMapper.readValue(testMatJson, MaterialResponse.class).getId();
+
+        // Team 3 (SERVICE) lists assignments and finds the test archive nested under its task.
+        mockMvc.perform(get("/api/v1/integrations/assignments")
+                        .header("Authorization", "Bearer " + serviceToken)
+                        .param("courseOfferingId", String.valueOf(courseOfferingId)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content[0].materialId").value(assignmentId.toString()))
+                .andExpect(jsonPath("$.content[0].testMaterials", hasSize(1)))
+                .andExpect(jsonPath("$.content[0].testMaterials[0].materialId").value(testMaterialId.toString()))
+                .andExpect(jsonPath("$.content[0].testMaterials[0].title").value("UC-76 Тестове – Сортиране"))
+                .andExpect(jsonPath("$.content[0].testMaterials[0].fileUrl").value(containsString("/api/v1/materials/")));
+
+        // updatedSince far in the future excludes the assignment (nothing changed since then).
+        mockMvc.perform(get("/api/v1/integrations/assignments")
+                        .header("Authorization", "Bearer " + serviceToken)
+                        .param("courseOfferingId", String.valueOf(courseOfferingId))
+                        .param("updatedSince", Instant.now().plusSeconds(3600).toString()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content", hasSize(0)));
+
+        // updatedSince in the past still includes it.
+        mockMvc.perform(get("/api/v1/integrations/assignments")
+                        .header("Authorization", "Bearer " + serviceToken)
+                        .param("courseOfferingId", String.valueOf(courseOfferingId))
+                        .param("updatedSince", Instant.now().minusSeconds(3600).toString()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content", hasSize(1)));
+
+        // Team 3's SERVICE token can download the test archive itself (same download endpoint as
+        // ASSIGNMENT files), even though it's always-hidden for students.
+        mockMvc.perform(get("/api/v1/materials/" + testMaterialId + "/file")
+                        .header("Authorization", "Bearer " + serviceToken))
+                .andExpect(status().isOk())
+                .andExpect(content().bytes(createFakeZipBytes()));
+
+        // The student (enrolled in the course) cannot see the test archive via any student-facing
+        // endpoint, even though it was never explicitly marked "hidden".
+        mockMvc.perform(get("/api/v1/materials/" + testMaterialId)
+                        .header("Authorization", "Bearer " + studentToken))
+                .andExpect(status().isNotFound());
+
+        mockMvc.perform(get("/api/v1/lessons/" + lessonId + "/materials")
+                        .header("Authorization", "Bearer " + studentToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$", hasSize(1)))
+                .andExpect(jsonPath("$[0].id").value(assignmentId.toString()));
+
+        // It also never leaks through search, even by its exact title.
+        mockMvc.perform(get("/api/v1/search")
+                        .param("q", "UC-76 Тестове")
+                        .param("page", "0")
+                        .param("size", "20"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content[*].id", not(hasItem(testMaterialId.toString()))));
+
+        // The teacher who owns the course can still see it (for re-upload / management).
+        mockMvc.perform(get("/api/v1/materials/" + testMaterialId)
+                        .header("Authorization", "Bearer " + teacherToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.type").value("ASSIGNMENT_TESTS"));
+    }
+
     @Test
     @DisplayName("UC-46: Cross-teacher ownership is enforced on modules, lessons and materials (IDOR)")
     void testCrossTeacherOwnershipIdorProtection() throws Exception {

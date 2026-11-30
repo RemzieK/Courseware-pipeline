@@ -58,7 +58,7 @@ public class MaterialService {
         List<Material> materials = canSeeHidden
                 ? materialRepository.findByLessonId(lessonId)
                 : materialRepository.findByLessonIdAndHiddenFalse(lessonId).stream()
-                        .filter(m -> m.getProcessingStatus() == ProcessingStatus.PUBLISHED)
+                        .filter(m -> !isRestrictedFromStudents(m))
                         .toList();
 
         return materials.stream().map(this::mapToResponse).toList();
@@ -307,17 +307,21 @@ public class MaterialService {
         courseService.checkStudentCourseAccess(material.getLesson().getModule().getCourse());
 
         Optional<AuthenticatedUser> authUserOpt = currentUserService.getAuthenticatedUser();
+        boolean serviceAssignmentAccess = false;
         if (authUserOpt.isPresent()) {
             AuthenticatedUser authUser = authUserOpt.get();
             if (authUser.getRole() == Role.SERVICE) {
-                // Strict check: SERVICE role can only download ASSIGNMENT files!
-                if (material.getType() != MaterialType.ASSIGNMENT) {
-                    throw new AccessForbiddenException("Служебният акаунт има достъп само до файлове на материали от тип ASSIGNMENT.");
+                // Strict check: SERVICE role can only access ASSIGNMENT / ASSIGNMENT_TESTS files
+                // (UC-76: Team 3 also fetches the hidden test data archive for a task).
+                if (!isAssignmentFamily(material.getType())) {
+                    throw new AccessForbiddenException("Служебният акаунт има достъп само до файлове на материали от тип ASSIGNMENT или ASSIGNMENT_TESTS.");
                 }
+                serviceAssignmentAccess = true;
             }
         }
 
-        if (isRestrictedFromStudents(material) && !canViewHidden(material.getLesson().getModule().getCourse())) {
+        if (!serviceAssignmentAccess && isRestrictedFromStudents(material)
+                && !canViewHidden(material.getLesson().getModule().getCourse())) {
             throw new ResourceNotFoundException("Материалът с ID " + materialId + " не е намерен.");
         }
 
@@ -334,17 +338,21 @@ public class MaterialService {
         courseService.checkStudentCourseAccess(material.getLesson().getModule().getCourse());
 
         Optional<AuthenticatedUser> authUserOpt = currentUserService.getAuthenticatedUser();
+        boolean serviceAssignmentAccess = false;
         if (authUserOpt.isPresent()) {
             AuthenticatedUser authUser = authUserOpt.get();
             if (authUser.getRole() == Role.SERVICE) {
-                // Strict check: SERVICE role can only download ASSIGNMENT files!
-                if (material.getType() != MaterialType.ASSIGNMENT) {
-                    throw new AccessForbiddenException("Служебният акаунт има достъп само до файлове на материали от тип ASSIGNMENT.");
+                // Strict check: SERVICE role can only access ASSIGNMENT / ASSIGNMENT_TESTS files
+                // (UC-76: Team 3 also fetches the hidden test data archive for a task).
+                if (!isAssignmentFamily(material.getType())) {
+                    throw new AccessForbiddenException("Служебният акаунт има достъп само до файлове на материали от тип ASSIGNMENT или ASSIGNMENT_TESTS.");
                 }
+                serviceAssignmentAccess = true;
             }
         }
 
-        if (isRestrictedFromStudents(material) && !canViewHidden(material.getLesson().getModule().getCourse())) {
+        if (!serviceAssignmentAccess && isRestrictedFromStudents(material)
+                && !canViewHidden(material.getLesson().getModule().getCourse())) {
             throw new ResourceNotFoundException("Материалът с ID " + materialId + " не е намерен.");
         }
 
@@ -380,12 +388,21 @@ public class MaterialService {
     }
 
     /**
-     * UC-74: a material is restricted from ordinary students if it's explicitly hidden,
-     * OR its file hasn't successfully finished processing yet (still UPLOADED/PROCESSING,
-     * or REJECTED). Privileged roles bypass this the same way they bypass {@code hidden}.
+     * UC-74/UC-76: a material is restricted from ordinary students if it's explicitly hidden,
+     * its file hasn't successfully finished processing yet (still UPLOADED/PROCESSING, or
+     * REJECTED), or it's an ASSIGNMENT_TESTS archive - which is always hidden from students by
+     * type, regardless of the {@code hidden} flag. Privileged roles bypass this the same way
+     * they bypass {@code hidden}.
      */
     private boolean isRestrictedFromStudents(Material material) {
-        return material.isHidden() || material.getProcessingStatus() != ProcessingStatus.PUBLISHED;
+        return material.isHidden()
+                || material.getProcessingStatus() != ProcessingStatus.PUBLISHED
+                || material.getType() == MaterialType.ASSIGNMENT_TESTS;
+    }
+
+    /** UC-76: Team 3's SERVICE token may read/download ASSIGNMENT and ASSIGNMENT_TESTS content only. */
+    private static boolean isAssignmentFamily(MaterialType type) {
+        return type == MaterialType.ASSIGNMENT || type == MaterialType.ASSIGNMENT_TESTS;
     }
 
     private boolean canViewHidden(Course course) {
