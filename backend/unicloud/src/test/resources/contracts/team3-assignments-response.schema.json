@@ -1,0 +1,41 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "GET /integrations/assignments response (docs/API_CONTRACTS.md §4.2 + §4.6)",
+  "type": "object",
+  "required": ["content", "page", "size", "totalElements"],
+  "properties": {
+    "content": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["materialId", "courseOfferingId", "title", "version", "fileUrl", "sha256", "updatedAt", "testMaterials"],
+        "properties": {
+          "materialId": { "type": "string", "format": "uuid" },
+          "courseOfferingId": { "type": ["integer", "null"] },
+          "title": { "type": "string" },
+          "version": { "type": "integer", "minimum": 1 },
+          "fileUrl": { "type": ["string", "null"] },
+          "sha256": { "type": ["string", "null"] },
+          "updatedAt": { "type": ["string", "null"], "format": "date-time" },
+          "testMaterials": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["materialId", "title", "version", "fileUrl", "sha256"],
+              "properties": {
+                "materialId": { "type": "string", "format": "uuid" },
+                "title": { "type": "string" },
+                "version": { "type": "integer", "minimum": 1 },
+                "fileUrl": { "type": ["string", "null"] },
+                "sha256": { "type": ["string", "null"] }
+              }
+            }
+          }
+        }
+      }
+    },
+    "page": { "type": "integer", "minimum": 0 },
+    "size": { "type": "integer", "minimum": 1 },
+    "totalElements": { "type": "integer", "minimum": 0 }
+  }
+}
