@@ -58,8 +58,10 @@
 | `GET /materials/{materialId}` | всички | материал с текущата версия |
 | `PATCH /materials/{materialId}` | собственик | описание, тагове, скриване |
 | `POST /materials/{materialId}/versions` | собственик | нова версия на файла |
+| `POST /materials/{materialId}/upload-url` | собственик | кратковалиден подписан PUT адрес за качване директно в обектното хранилище |
+| `POST /materials/{materialId}/complete-upload` | собственик | проверка на качения обект и запис на нова версия |
 | `GET /materials/{materialId}/versions` | всички | история на версиите |
-| `GET /materials/{materialId}/file?version=N` | всички; служебният токен на Екип 3 – само за `ASSIGNMENT` | файлът (пренасочване към кеширан адрес) |
+| `GET /materials/{materialId}/file?version=N` | всички; служебният токен на Екип 3 – само за `ASSIGNMENT` | файлът (пренасочване към кратковалиден подписан адрес) |
 | `GET /search?q=&discipline=&teacher=&topic=&page=&size=` | всички | търсене (SE 1) |
 | `PUT /materials/{materialId}/read` · `DELETE /materials/{materialId}/read` | студент | отметка „прочетено“ / премахване (SE 3) |
 | `GET /courses/{courseId}/progress` | студент | собствените отметки за курса (SE 3) |
@@ -91,6 +93,33 @@
 
 Типове материали: `NOTES` (конспект), `PRESENTATION`, `VIDEO_LINK`, `ASSIGNMENT` (условие на задача), `LITERATURE`.
 Позволени файлове: PDF, PPTX, DOCX, PNG, JPG; до 50 MB (решение на Security – UC-13).
+
+### Директно качване в обектното хранилище
+
+Създай материал чрез JSON, след което заяви адреса за качване:
+
+```http
+POST /api/v1/materials/{materialId}/upload-url
+Authorization: Bearer <token>
+Content-Type: application/json
+
+{"fileName":"lecture.pdf","mimeType":"application/pdf"}
+```
+
+Отговорът съдържа `objectKey`, `uploadUrl` и `expiresAt`. Качи байтовете към
+`uploadUrl` чрез `PUT` и изпрати същия `Content-Type`, след което потвърди:
+
+```http
+POST /api/v1/materials/{materialId}/complete-upload
+Authorization: Bearer <token>
+Content-Type: application/json
+
+{"objectKey":"<objectKey от отговора>","fileName":"lecture.pdf","mimeType":"application/pdf"}
+```
+
+Backend-ът проверява собствеността, ключа, размера, MIME типа и сигнатурата на
+файла преди да запише версията. Подписаните URL-ове изтичат след 300 секунди по
+подразбиране; заявките за download и redirect не се кешират.
 
 ## 3. Екип 1 – Портал, автентикация и SSO/OIDC (Екип 1 → Екип 2)
 
