@@ -6,6 +6,8 @@
 # Опции чрез env:
 #   BASE_URL   - адрес на вече работещ стек (ако е зададен, скриптът НЕ вдига docker compose)
 #   KEEP_STACK=1 - не спира стека след теста (по подразбиране се спира само ако скриптът го е вдигнал)
+#   PEAK_VUS, RAMP_UP, HOLD, RAMP_DOWN - UC-47: по-тежък профил за повторно измерване
+#     (напр. PEAK_VUS=300 HOLD=2m за стрес тест); без тях - профилът по подразбиране от UC-45.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -48,6 +50,10 @@ set +e
 MSYS_NO_PATHCONV=1 docker run --rm \
   --add-host=host.docker.internal:host-gateway \
   -e BASE_URL="$K6_BASE_URL" \
+  -e PEAK_VUS="${PEAK_VUS:-}" \
+  -e RAMP_UP="${RAMP_UP:-}" \
+  -e HOLD="${HOLD:-}" \
+  -e RAMP_DOWN="${RAMP_DOWN:-}" \
   -v "$(pwd)/k6:/scripts" \
   grafana/k6:latest run /scripts/scenarios/catalog-course-material-read.js
 K6_EXIT=$?
