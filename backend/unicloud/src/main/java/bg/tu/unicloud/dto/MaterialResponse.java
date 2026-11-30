@@ -33,7 +33,7 @@ public class MaterialResponse {
     private String courseCode;
 
     @Schema(description = "Тип на материала", example = "NOTES",
-            allowableValues = {"NOTES", "PRESENTATION", "VIDEO_LINK", "ASSIGNMENT", "LITERATURE"})
+            allowableValues = {"NOTES", "PRESENTATION", "VIDEO_LINK", "ASSIGNMENT", "LITERATURE", "ASSIGNMENT_TESTS"})
     private MaterialType type;
 
     @Schema(description = "Заглавие на материала", example = "Лекционни бележки – Седмица 1")

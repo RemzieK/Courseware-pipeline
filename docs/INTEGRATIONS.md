@@ -14,11 +14,12 @@
 ## 2. Задачи към Екип 3 (AutoJudge)
 
 - **Какво:** два публично документирани, но достъпни само за `SERVICE`/`ADMIN` ендпойнта:
-  - `GET /api/v1/integrations/assignments` – странициран списък с материали тип `ASSIGNMENT`, вкл. SHA-256 на файла.
+  - `GET /api/v1/integrations/assignments` – странициран списък с материали тип `ASSIGNMENT`, вкл. SHA-256 на файла. Поддържа `courseOfferingId` и `updatedSince` (UC-76) филтри.
   - `GET /api/v1/integrations/courses/materials/count` – брой публикувани материали по `courseOfferingId`.
+- **UC-76 (Седмица 2):** всеки запис в списъка по-горе получава и `testMaterials` – тестовите архиви (`ASSIGNMENT_TESTS`) в **същото занятие** като условието (няма отделна таблица за връзката; групирането е по `lesson_id`). `ASSIGNMENT_TESTS` е нов тип материал, скрит за студенти **винаги, по тип**, независимо от флага `hidden` – виждат го само преподавателят-собственик, `ADMIN` и служебният токен на Екип 3. Същият токен вече сваля файлове и от двата типа (`GET /materials/{id}/file`), не само `ASSIGNMENT`. Разрешен формат за архива: `.zip`.
 - **Защо `private, no-store`:** отговорите са специфични за извикващия служебен токен; споделен кеш (Cloudflare) не прави разлика по `Authorization`, затова не се кешират (вж. UC-43).
-- **Код:** `IntegrationController`, `IntegrationService`.
-- **Договор:** `API_CONTRACTS.md` раздел 4.
+- **Код:** `IntegrationController`, `IntegrationService`, `MaterialService#isRestrictedFromStudents`.
+- **Договор:** `API_CONTRACTS.md` раздел 4 (4.6 за тестовите материали).
 
 ## 3. Събития към Екип 4 (анализи)
 

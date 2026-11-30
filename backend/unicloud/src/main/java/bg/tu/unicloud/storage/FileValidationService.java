@@ -20,7 +20,7 @@ public class FileValidationService {
     public static final long MAX_FILE_SIZE = 50 * 1024 * 1024L; // 50 MB
 
     private static final Set<String> ALLOWED_EXTENSIONS = Set.of(
-            "pdf", "pptx", "ppt", "docx", "doc", "png", "jpg", "jpeg", "mp4"
+            "pdf", "pptx", "ppt", "docx", "doc", "png", "jpg", "jpeg", "mp4", "zip"
     );
 
     private static final Set<String> PROHIBITED_EXTENSIONS = Set.of(
@@ -50,7 +50,7 @@ public class FileValidationService {
         }
 
         if (!ALLOWED_EXTENSIONS.contains(extension)) {
-            throw new UnsupportedFileTypeException("Неподдържан файлов формат (." + extension + "). Разрешени формати: PDF, PPTX, DOCX, PNG, JPG.");
+            throw new UnsupportedFileTypeException("Неподдържан файлов формат (." + extension + "). Разрешени формати: PDF, PPTX, DOCX, PNG, JPG, MP4, ZIP.");
         }
 
         validateMagicBytes(file, extension);
@@ -135,6 +135,12 @@ public class FileValidationService {
                     throw new UnsupportedFileTypeException("Файлът няма валиден MP4 хедър (ftyp).");
                 }
             }
+            case "zip" -> {
+                // UC-76: ASSIGNMENT_TESTS test data archives are plain ZIP files (PK\x03\x04).
+                if (header[0] != 0x50 || header[1] != 0x4B || header[2] != 0x03 || header[3] != 0x04) {
+                    throw new UnsupportedFileTypeException("Файлът няма валиден ZIP хедър.");
+                }
+            }
             default -> throw new UnsupportedFileTypeException("Неподдържан файлов формат: " + extension);
         }
     }
@@ -153,6 +159,7 @@ public class FileValidationService {
             case "png" -> "image/png";
             case "jpg", "jpeg" -> "image/jpeg";
             case "mp4" -> "video/mp4";
+            case "zip" -> "application/zip";
             default -> "application/octet-stream";
         };
     }

@@ -2,12 +2,14 @@ package bg.tu.unicloud.repository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import bg.tu.unicloud.model.Material;
 import bg.tu.unicloud.model.MaterialType;
+import bg.tu.unicloud.model.ProcessingStatus;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -43,10 +45,23 @@ public interface MaterialRepository extends JpaRepository<Material, UUID>, JpaSp
                         WHERE (:courseOfferingId IS NULL OR c.externalCourseOfferingId = :courseOfferingId)
                           AND m.type = bg.tu.unicloud.model.MaterialType.ASSIGNMENT
                           AND m.hidden = false
+                          AND m.processingStatus = bg.tu.unicloud.model.ProcessingStatus.PUBLISHED
+                          AND (m.updatedAt >= :updatedSince
+                               OR EXISTS (
+                                    SELECT 1 FROM Material t
+                                    WHERE t.lesson = l
+                                      AND t.type = bg.tu.unicloud.model.MaterialType.ASSIGNMENT_TESTS
+                                      AND t.updatedAt >= :updatedSince
+                               ))
                         """)
         org.springframework.data.domain.Page<Material> findAssignmentsWithFilters(
                         @Param("courseOfferingId") Long courseOfferingId,
+                        @Param("updatedSince") Instant updatedSince,
                         org.springframework.data.domain.Pageable pageable);
+
+        /** UC-76: the (always-hidden) ASSIGNMENT_TESTS test data archives attached to the assignment's lesson. */
+        List<Material> findByLessonIdAndTypeAndProcessingStatus(
+                        UUID lessonId, MaterialType type, ProcessingStatus processingStatus);
 
         @Query("""
                         SELECT m FROM Material m

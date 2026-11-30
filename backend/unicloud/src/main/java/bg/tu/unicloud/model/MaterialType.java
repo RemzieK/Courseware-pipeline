@@ -8,6 +8,8 @@ public enum MaterialType {
     PRESENTATION,
     VIDEO_LINK,
     ASSIGNMENT,
-    LITERATURE
+    LITERATURE,
+    /** UC-76: test data archive for an ASSIGNMENT in the same lesson. Always hidden from students. */
+    ASSIGNMENT_TESTS
 }
 
