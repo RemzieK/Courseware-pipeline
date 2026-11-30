@@ -48,6 +48,8 @@ public class SecurityConfig {
                                                 // Public system endpoints
                                                 .requestMatchers(
                                                                 "/actuator/health",
+                                                                "/actuator/health/**",
+                                                                "/actuator/prometheus",
                                                                 "/actuator/info",
                                                                 "/swagger-ui/**",
                                                                 "/swagger-ui.html",

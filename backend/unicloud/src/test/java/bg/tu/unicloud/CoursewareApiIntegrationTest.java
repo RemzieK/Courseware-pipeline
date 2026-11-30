@@ -655,6 +655,31 @@ class CoursewareApiIntegrationTest {
     }
 
     @Test
+    @DisplayName("UC-42: Actuator health, liveness/readiness probes and Prometheus metrics are public")
+    void testActuatorHealthAndPrometheusArePublic() throws Exception {
+        // 1. /actuator/health works without authentication and reports UP
+        mockMvc.perform(get("/actuator/health"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("UP"));
+
+        // 2. Kubernetes-style liveness/readiness probe groups are exposed
+        mockMvc.perform(get("/actuator/health/liveness"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("UP"));
+
+        mockMvc.perform(get("/actuator/health/readiness"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("UP"));
+
+        // 3. /actuator/prometheus works without authentication and exposes Micrometer metrics
+        //    in Prometheus text exposition format
+        mockMvc.perform(get("/actuator/prometheus"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("# HELP")))
+                .andExpect(content().string(containsString("# TYPE")));
+    }
+
+    @Test
     @DisplayName("UC-13: Safe upload controls reject executables (415) and oversized files (413)")
     void testFileSecurityPolicyRejections() throws Exception {
         String teacherToken = getTestToken("teacher1", "TEACHER", "teacher1@tu-sofia.bg", "usr-teacher-1");
