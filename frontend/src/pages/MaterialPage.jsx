@@ -4,6 +4,7 @@ import { Link, useParams } from "react-router-dom";
 import api from "../services/api";
 import { useAuth } from "../context/AuthContext";
 import MaterialReadStatus from "../components/materials/MaterialReadStatus";
+import PageState from "../components/common/PageState";
 
 const MAX_FILE_SIZE = 50 * 1024 * 1024;
 
@@ -207,8 +208,22 @@ function MaterialPage() {
     );
   }
 
+  if (loading) {
+  return <PageState type="loading" />;
+}
+
+  if (error) {
+    return (
+      <PageState
+        type="error"
+        message="Не успяхме да заредим материала."
+        onRetry={loadMaterial}
+      />
+    );
+  }
+
   if (!material) {
-    return null;
+    return <PageState type="empty" />;
   }
 
   return (
