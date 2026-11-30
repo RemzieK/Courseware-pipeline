@@ -111,6 +111,13 @@
 			<scope>test</scope>
 		</dependency>
 		<dependency>
+			<!-- UC-77: validates our JSON responses/payloads against docs/API_CONTRACTS.md -->
+			<groupId>com.networknt</groupId>
+			<artifactId>json-schema-validator</artifactId>
+			<version>1.5.3</version>
+			<scope>test</scope>
+		</dependency>
+		<dependency>
 			<groupId>org.projectlombok</groupId>
 			<artifactId>lombok</artifactId>
 			<optional>true</optional>

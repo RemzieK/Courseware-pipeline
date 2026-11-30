@@ -1,0 +1,21 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Team 4 webhook event body (docs/API_CONTRACTS.md §5.1/§5.4)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["eventId", "type", "occurredAt", "materialId", "version"],
+  "properties": {
+    "eventId": { "type": "string", "format": "uuid" },
+    "type": {
+      "type": "string",
+      "enum": ["material.viewed", "material.read", "material.unread", "material.uploaded", "material.published"]
+    },
+    "occurredAt": { "type": "string", "format": "date-time" },
+    "userId": { "type": "string" },
+    "courseOfferingId": { "type": "integer" },
+    "materialId": { "type": "string", "format": "uuid" },
+    "version": { "type": "integer", "minimum": 1 },
+    "materialType": { "type": "string" },
+    "title": { "type": "string" }
+  }
+}

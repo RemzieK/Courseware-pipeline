@@ -1,0 +1,14 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "GET /integrations/courses/materials/count response (docs/API_CONTRACTS.md §3.4)",
+  "type": "array",
+  "items": {
+    "type": "object",
+    "required": ["courseOfferingId", "publishedMaterials", "updatedAt"],
+    "properties": {
+      "courseOfferingId": { "type": "integer" },
+      "publishedMaterials": { "type": "integer", "minimum": 0 },
+      "updatedAt": { "type": ["string", "null"], "format": "date-time" }
+    }
+  }
+}

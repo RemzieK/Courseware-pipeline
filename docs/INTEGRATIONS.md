@@ -1,4 +1,4 @@
-# Интеграционни адаптери (UC-44, UC-75)
+# Интеграционни адаптери (UC-44, UC-75, UC-76, UC-77)
 
 Този документ обобщава трите интеграционни посоки на UniCloud от гледна точка на кода (SE 3): вход от Екип 1, задачи към Екип 3 и събития към Екип 4. Пълният договорен формат е в `API_CONTRACTS.md` (раздели 3, 4 и 5); тук е само как е реализиран в backend-а и как се демонстрира.
 
@@ -105,6 +105,21 @@
 | `integrations.team4.dispatcher.fixed-delay-ms` | — | `15000` | период на фоновото изпращане |
 
 И двете тайни **задължително** се сменят извън `dev`/CI плейсхолдърите преди реален deploy – никога в Git (проверява се от Gitleaks, вж. `CI_SECURITY_CONTROLS.md`).
+
+---
+
+## 4. Договорни тестове (UC-77)
+
+`PartnerApiContractTest` проверява автоматично, при всеки CI run, че точно тези формати – без да изисква Docker (чист H2) – отговарят на `API_CONTRACTS.md` чрез JSON Schema (`src/test/resources/contracts/*.schema.json`, библиотека `com.networknt:json-schema-validator`):
+
+| Схема | Какво проверява | Раздел в `API_CONTRACTS.md` |
+| --- | --- | --- |
+| `team1-jwt-claims.schema.json` | Твърденията (claims) в токен от Екип 1 – точно декодираният payload на JWT, не само Java типовете | §3.2 |
+| `team1-materials-count-response.schema.json` | `GET /integrations/courses/materials/count` | §3.4 |
+| `team3-assignments-response.schema.json` | `GET /integrations/assignments`, вкл. вложения масив `testMaterials` (UC-76) | §4.2, §4.6 |
+| `team4-webhook-event.schema.json` | Точния JSON, който `Team4WebhookDispatcher` изпраща (и за студентско, и за content събитие) | §5.1, §5.4 |
+
+При промяна на договора (нов claim, ново поле в отговор) – първо се обновява `API_CONTRACTS.md`, после съответната `.schema.json`, иначе този тест пада в CI и показва точно какво се разминава.
 
 ---
 
