@@ -3,6 +3,7 @@ package bg.tu.unicloud.service;
 import bg.tu.unicloud.dto.*;
 import bg.tu.unicloud.exception.AccessForbiddenException;
 import bg.tu.unicloud.exception.ResourceNotFoundException;
+import bg.tu.unicloud.integration.Team4EventPublisher;
 import bg.tu.unicloud.model.*;
 import bg.tu.unicloud.repository.MaterialRepository;
 import bg.tu.unicloud.repository.MaterialVersionRepository;
@@ -36,6 +37,7 @@ public class MaterialService {
     private final CurrentUserService currentUserService;
     private final StorageService storageService;
     private final FileValidationService fileValidationService;
+    private final Team4EventPublisher team4EventPublisher;
 
     @Value
     @Builder
@@ -59,7 +61,7 @@ public class MaterialService {
         return materials.stream().map(this::mapToResponse).toList();
     }
 
-    @Transactional(readOnly = true)
+    @Transactional
     public MaterialResponse getMaterialById(UUID materialId) {
         Material material = materialRepository.findByIdWithDetails(materialId)
                 .orElseThrow(() -> new ResourceNotFoundException("Материалът с ID " + materialId + " не е намерен."));
@@ -68,6 +70,11 @@ public class MaterialService {
         if (material.isHidden() && !canViewHidden(material.getLesson().getModule().getCourse())) {
             throw new ResourceNotFoundException("Материалът с ID " + materialId + " не е намерен.");
         }
+
+        // Only authenticated callers get a "viewed" event for Team 4 (docs/API_CONTRACTS.md §5.1) -
+        // this endpoint stays open to anonymous/public traffic, which has no identity to pseudonymize.
+        currentUserService.getCurrentUserEntity()
+                .ifPresent(user -> team4EventPublisher.recordMaterialViewed(user, material));
 
         return mapToResponse(material);
     }

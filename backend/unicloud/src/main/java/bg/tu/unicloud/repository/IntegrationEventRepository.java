@@ -1,6 +1,7 @@
 package bg.tu.unicloud.repository;
 
 import bg.tu.unicloud.model.IntegrationEvent;
+import bg.tu.unicloud.model.IntegrationEventType;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -26,4 +27,7 @@ public interface IntegrationEventRepository extends JpaRepository<IntegrationEve
             @Param("now") Instant now,
             Pageable pageable
     );
+
+    boolean existsByUserAliasAndMaterialIdAndEventTypeAndOccurredAtAfter(
+            String userAlias, UUID materialId, IntegrationEventType eventType, Instant after);
 }
