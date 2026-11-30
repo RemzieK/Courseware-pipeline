@@ -2,10 +2,13 @@ package bg.tu.unicloud.controller;
 
 import bg.tu.unicloud.annotation.StandardApiResponses;
 import bg.tu.unicloud.dto.ErrorResponse;
+import bg.tu.unicloud.dto.CompleteUploadRequest;
 import bg.tu.unicloud.dto.MaterialResponse;
 import bg.tu.unicloud.dto.MaterialUpdateRequest;
 import bg.tu.unicloud.dto.MaterialVersionCreateRequest;
 import bg.tu.unicloud.dto.MaterialVersionResponse;
+import bg.tu.unicloud.dto.PresignedUploadRequest;
+import bg.tu.unicloud.dto.PresignedUploadResponse;
 import bg.tu.unicloud.model.MaterialVersion;
 import bg.tu.unicloud.service.MaterialService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -89,6 +92,29 @@ public class MaterialController {
         return ResponseEntity.status(HttpStatus.CREATED).body(response);
     }
 
+    @PostMapping(value = "/{materialId}/upload-url", consumes = MediaType.APPLICATION_JSON_VALUE)
+    @Operation(summary = "Подготовка на директно качване на файл в обектното хранилище",
+            description = "Изисква роля TEACHER (само собственик) или ADMIN. URL-ът е кратковалиден.")
+    @ApiResponse(responseCode = "200", description = "Подписан URL за HTTP PUT")
+    @StandardApiResponses
+    public PresignedUploadResponse createUploadUrl(
+            @PathVariable UUID materialId,
+            @Valid @RequestBody PresignedUploadRequest request) {
+        return materialService.createPresignedUpload(materialId, request);
+    }
+
+    @PostMapping(value = "/{materialId}/complete-upload", consumes = MediaType.APPLICATION_JSON_VALUE)
+    @Operation(summary = "Потвърждение и обработка на директно качен файл",
+            description = "Проверява обекта в хранилището и създава версията на материала.")
+    @ApiResponse(responseCode = "201", description = "Качването е потвърдено")
+    @StandardApiResponses
+    public ResponseEntity<MaterialVersionResponse> completeUpload(
+            @PathVariable UUID materialId,
+            @Valid @RequestBody CompleteUploadRequest request) {
+        MaterialVersionResponse response = materialService.completePresignedUpload(materialId, request);
+        return ResponseEntity.status(HttpStatus.CREATED).body(response);
+    }
+
     @GetMapping("/{materialId}/versions")
     @Operation(summary = "История на версиите на файл към материал",
             description = "Публичен ендпойнт. Връща всички версии наредени по номер (нарастващ).")
@@ -117,7 +143,7 @@ public class MaterialController {
         if (result.isRedirect()) {
             return ResponseEntity.status(HttpStatus.FOUND)
                     .location(URI.create(result.getRedirectUrl()))
-                    .cacheControl(CacheControl.maxAge(86400, TimeUnit.SECONDS).cachePublic())
+                    .cacheControl(CacheControl.noStore())
                     .build();
         }
 

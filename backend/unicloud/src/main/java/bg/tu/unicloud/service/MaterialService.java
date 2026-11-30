@@ -2,6 +2,7 @@ package bg.tu.unicloud.service;
 
 import bg.tu.unicloud.dto.*;
 import bg.tu.unicloud.exception.AccessForbiddenException;
+import bg.tu.unicloud.exception.BadRequestException;
 import bg.tu.unicloud.exception.ResourceNotFoundException;
 import bg.tu.unicloud.integration.Team4EventPublisher;
 import bg.tu.unicloud.model.*;
@@ -23,6 +24,8 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.util.*;
+import java.io.IOException;
+import java.io.InputStream;
 
 @Slf4j
 @Service
@@ -290,6 +293,105 @@ public class MaterialService {
     }
 
     @Transactional(readOnly = true)
+    public PresignedUploadResponse createPresignedUpload(UUID materialId, PresignedUploadRequest request) {
+        Material material = getMaterialEntity(materialId);
+        courseService.checkCourseOwnership(material.getLesson().getModule().getCourse());
+
+        String fileName = sanitizeFileName(request.getFileName());
+        String expectedMimeType = fileValidationService.resolveMimeType(fileName);
+        String mimeType = request.getMimeType().trim();
+        if (!expectedMimeType.equalsIgnoreCase(mimeType)) {
+            throw new BadRequestException("MIME типът не съвпада с разширението на файла.");
+        }
+
+        int versionNumber = nextFileVersion(material);
+        String objectKey = "materials/" + materialId + "/v" + versionNumber + "/"
+                + UUID.randomUUID() + "_" + fileName;
+        var signedUpload = storageService.presignUpload(objectKey, mimeType)
+                .orElseThrow(() -> new BadRequestException("Подписаното качване изисква S3-съвместимо хранилище."));
+        return new PresignedUploadResponse(objectKey, signedUpload.url(), signedUpload.expiresAt());
+    }
+
+    @Transactional
+    public MaterialVersionResponse completePresignedUpload(UUID materialId, CompleteUploadRequest request) {
+        Material material = getMaterialEntity(materialId);
+        courseService.checkCourseOwnership(material.getLesson().getModule().getCourse());
+
+        String fileName = sanitizeFileName(request.getFileName());
+        String mimeType = request.getMimeType().trim();
+        if (!fileValidationService.resolveMimeType(fileName).equalsIgnoreCase(mimeType)) {
+            throw new BadRequestException("MIME типът не съвпада с разширението на файла.");
+        }
+
+        int versionNumber = nextFileVersion(material);
+        String keyPrefix = "materials/" + materialId + "/v" + versionNumber + "/";
+        String key = request.getObjectKey();
+        if (key == null || !key.startsWith(keyPrefix)
+                || !key.substring(keyPrefix.length()).matches(
+                        "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}_[a-zA-Z0-9._-]+")
+                || !key.endsWith("_" + fileName)) {
+            throw new BadRequestException("Ключът на файла не е валиден за този материал и версия.");
+        }
+
+        StoredFile stored = storageService.inspectUploaded(key, fileName)
+                .orElseThrow(() -> new BadRequestException("Потвърждаването изисква S3-съвместимо хранилище."));
+        if (stored.getFileSizeBytes() <= 0 || stored.getFileSizeBytes() > FileValidationService.MAX_FILE_SIZE) {
+            throw new BadRequestException("Размерът на качения файл е невалиден или надвишава 50 MB.");
+        }
+        if (!mimeType.equalsIgnoreCase(stored.getMimeType())) {
+            throw new BadRequestException("MIME типът на качения обект не съвпада със заявения.");
+        }
+
+        try (InputStream input = storageService.loadAsResource(key).getInputStream()) {
+            fileValidationService.validateFile(fileName, stored.getFileSizeBytes(), input);
+        } catch (IOException e) {
+            throw new IllegalStateException("Неуспешна проверка на качения файл.", e);
+        }
+
+        User uploader = currentUserService.requireCurrentUserEntity();
+        MaterialVersion version = MaterialVersion.builder()
+                .material(material)
+                .versionNumber(versionNumber)
+                .fileUrl("/api/v1/materials/" + materialId + "/file?version=" + versionNumber)
+                .fileName(stored.getFileName())
+                .mimeType(stored.getMimeType())
+                .fileSizeBytes(stored.getFileSizeBytes())
+                .fileHash(stored.getFileHash())
+                .storagePath(stored.getStoragePath())
+                .uploadedBy(uploader)
+                .build();
+        MaterialVersion saved = materialVersionRepository.save(version);
+        material.getVersions().add(0, saved);
+        material.setCurrentVersion(versionNumber);
+        material.setProcessingStatus(ProcessingStatus.UPLOADED);
+        applyProcessingResult(material, saved, materialProcessingService.process(saved));
+        materialRepository.save(material);
+
+        if (!material.isHidden() && material.getProcessingStatus() == ProcessingStatus.PUBLISHED) {
+            team4EventPublisher.recordMaterialPublished(material);
+        }
+        return mapToVersionResponse(saved);
+    }
+
+    private int nextFileVersion(Material material) {
+        return materialVersionRepository.findByMaterialIdAndVersionNumber(material.getId(), material.getCurrentVersion())
+                .isPresent() ? material.getCurrentVersion() + 1 : material.getCurrentVersion();
+    }
+
+    private static String sanitizeFileName(String fileName) {
+        if (fileName == null || fileName.isBlank()) {
+            throw new BadRequestException("Името на файла е задължително.");
+        }
+        String basename = fileName.replace('\\', '/');
+        basename = basename.substring(basename.lastIndexOf('/') + 1);
+        String sanitized = basename.replaceAll("[^a-zA-Z0-9._-]", "_");
+        if (sanitized.isBlank() || sanitized.equals(".") || sanitized.equals("..")) {
+            throw new BadRequestException("Името на файла е невалидно.");
+        }
+        return sanitized;
+    }
+
+    @Transactional(readOnly = true)
     public List<MaterialVersionResponse> getVersions(UUID materialId) {
         Material material = getMaterialEntity(materialId);
         courseService.checkStudentCourseAccess(material.getLesson().getModule().getCourse());
@@ -372,6 +474,15 @@ public class MaterialService {
         String path = materialVersion.getStoragePath() != null
                 ? materialVersion.getStoragePath()
                 : materialVersion.getFileUrl();
+        Optional<String> downloadUrl = storageService.presignDownload(path);
+        if (downloadUrl.isPresent()) {
+            return DownloadFileResult.builder()
+                    .redirect(true)
+                    .redirectUrl(downloadUrl.get())
+                    .materialVersion(materialVersion)
+                    .build();
+        }
+
         Resource resource = storageService.loadAsResource(path);
 
         return DownloadFileResult.builder()

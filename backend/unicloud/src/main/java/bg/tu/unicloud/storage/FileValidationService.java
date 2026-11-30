@@ -34,11 +34,23 @@ public class FileValidationService {
             throw new BadRequestException("Файлът не може да бъде празен.");
         }
 
-        if (file.getSize() > MAX_FILE_SIZE) {
+        String originalFilename = file.getOriginalFilename();
+        try {
+            validateFile(originalFilename, file.getSize(), file.getInputStream());
+        } catch (IOException e) {
+            throw new BadRequestException("Грешка при четене на съдържанието на файла: " + e.getMessage());
+        }
+    }
+
+    public void validateFile(String originalFilename, long fileSize, InputStream inputStream) {
+        if (fileSize <= 0) {
+            throw new BadRequestException("Файлът не може да бъде празен.");
+        }
+
+        if (fileSize > MAX_FILE_SIZE) {
             throw new MaxUploadSizeExceededException(MAX_FILE_SIZE);
         }
 
-        String originalFilename = file.getOriginalFilename();
         if (originalFilename == null || !originalFilename.contains(".")) {
             throw new UnsupportedFileTypeException("Файлът няма разширение или валидно име.");
         }
@@ -53,13 +65,13 @@ public class FileValidationService {
             throw new UnsupportedFileTypeException("Неподдържан файлов формат (." + extension + "). Разрешени формати: PDF, PPTX, DOCX, PNG, JPG, MP4, ZIP.");
         }
 
-        validateMagicBytes(file, extension);
+        validateMagicBytes(inputStream, extension);
     }
 
-    private void validateMagicBytes(MultipartFile file, String extension) {
+    private void validateMagicBytes(InputStream inputStream, String extension) {
         byte[] header = new byte[512];
         int bytesRead;
-        try (InputStream inputStream = file.getInputStream()) {
+        try (inputStream) {
             bytesRead = inputStream.read(header);
         } catch (IOException e) {
             throw new BadRequestException("Грешка при четене на съдържанието на файла: " + e.getMessage());

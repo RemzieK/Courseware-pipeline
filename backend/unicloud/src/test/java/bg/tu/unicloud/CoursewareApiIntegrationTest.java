@@ -1051,11 +1051,10 @@ class CoursewareApiIntegrationTest {
                 .andExpect(header().string("Cache-Control", containsString("public")))
                 .andExpect(header().string("Cache-Control", containsString("max-age=60")));
 
-        // Public file download redirect -> public, long-lived max-age (immutable version)
+        // Signed download redirects must not be cached after their signature expires.
         mockMvc.perform(get("/api/v1/materials/" + materialId + "/file"))
                 .andExpect(status().isFound())
-                .andExpect(header().string("Cache-Control", containsString("public")))
-                .andExpect(header().string("Cache-Control", containsString("max-age=86400")));
+                .andExpect(header().string("Cache-Control", containsString("no-store")));
 
         // Restricted integration endpoints (SERVICE/ADMIN only) must NEVER be cached at a shared
         // cache like Cloudflare, even though the caller is authenticated - a shared cache keyed
