@@ -36,6 +36,15 @@ public class CurrentUserService {
                 .orElseThrow(() -> new AccessForbiddenException("Потребителят не е намерен в базата данни."));
     }
 
+    /**
+     * Same as {@link #requireCurrentUserEntity()} but returns empty instead of throwing -
+     * for endpoints that stay open to anonymous callers (e.g. public material views) but still
+     * want to attribute the action when a caller happens to be authenticated.
+     */
+    public Optional<User> getCurrentUserEntity() {
+        return getAuthenticatedUser().flatMap(authUser -> userRepository.findById(authUser.getId()));
+    }
+
     public boolean isAdmin() {
         return getAuthenticatedUser()
                 .map(u -> u.getRole() == Role.ADMIN)

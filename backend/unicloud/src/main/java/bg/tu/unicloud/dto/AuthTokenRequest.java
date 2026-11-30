@@ -22,10 +22,10 @@ public class AuthTokenRequest {
             allowableValues = {"STUDENT", "TEACHER", "ADMIN", "SERVICE"})
     private String role;
 
-    @Schema(description = "Имейл адрес", example = "student01@tu-sofia.bg")
+    @Schema(description = "Игнорира се: email не се приема като token claim", example = "student01@tu-sofia.bg")
     private String email;
 
-    @Schema(description = "Пълно ime на потребителя", example = "Иван Иванов")
+    @Schema(description = "Игнорира се: name не се приема като token claim", example = "Иван Иванов")
     private String fullName;
 
     @Schema(description = "Subject claim (UUID); генерира се автоматично ако е null")

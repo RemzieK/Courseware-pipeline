@@ -70,6 +70,13 @@ class OpenApiContractTest {
     }
 
     @Test
+    void apiDocsContainsDeanProgressSummaryPath() throws Exception {
+        mockMvc.perform(get("/v3/api-docs").accept(MediaType.APPLICATION_JSON))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.paths['/api/v1/courses/{courseId}/progress/summary'].get").exists());
+    }
+
+    @Test
     void apiDocsContainsAuthPath() throws Exception {
         mockMvc.perform(get("/v3/api-docs").accept(MediaType.APPLICATION_JSON))
                 .andExpect(status().isOk())

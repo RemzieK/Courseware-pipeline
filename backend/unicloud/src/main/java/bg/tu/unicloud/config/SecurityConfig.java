@@ -81,6 +81,9 @@ public class SecurityConfig {
                                                 .hasAnyRole("STUDENT", "ADMIN")
                                                 .requestMatchers("/api/v1/courses/{courseId}/progress")
                                                 .hasAnyRole("STUDENT", "ADMIN")
+                                                .requestMatchers(HttpMethod.GET,
+                                                                "/api/v1/courses/{courseId}/progress/summary")
+                                                .hasRole("DEAN")
 
                                                 // Teacher / Admin mutations
                                                 .requestMatchers(HttpMethod.POST, "/api/v1/courses")

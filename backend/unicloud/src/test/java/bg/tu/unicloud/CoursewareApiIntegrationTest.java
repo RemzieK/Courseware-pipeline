@@ -1,10 +1,17 @@
 package bg.tu.unicloud;
 
 import bg.tu.unicloud.dto.*;
+import bg.tu.unicloud.integration.Team4WebhookDispatcher;
+import bg.tu.unicloud.model.IntegrationEvent;
+import bg.tu.unicloud.model.IntegrationEventStatus;
+import bg.tu.unicloud.model.IntegrationEventType;
 import bg.tu.unicloud.model.MaterialType;
 import bg.tu.unicloud.model.Role;
+import bg.tu.unicloud.repository.IntegrationEventRepository;
 import bg.tu.unicloud.security.JwtTokenService;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -20,9 +27,18 @@ import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
+import javax.crypto.Mac;
+import javax.crypto.spec.SecretKeySpec;
+import java.io.IOException;
+import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.TimeUnit;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
@@ -38,6 +54,37 @@ class CoursewareApiIntegrationTest {
             .withUsername("unicloud")
             .withPassword("unicloud");
 
+    /** Stand-in "Team 4" receiver (UC-44) - a real HTTP endpoint, just not the real Team 4 one yet. */
+    private static final LinkedBlockingQueue<Team4MockRequest> TEAM4_MOCK_REQUESTS = new LinkedBlockingQueue<>();
+    private static final HttpServer TEAM4_MOCK_SERVER = startTeam4MockServer();
+    private static final String TEAM4_TEST_SIGNING_SECRET = "test-signing-secret-not-for-production";
+
+    private record Team4MockRequest(String eventId, String timestamp, String signature, String body) {
+    }
+
+    private static HttpServer startTeam4MockServer() {
+        try {
+            HttpServer server = HttpServer.create(new InetSocketAddress("localhost", 0), 0);
+            server.createContext("/team4-mock/webhook", exchange -> {
+                byte[] bodyBytes = exchange.getRequestBody().readAllBytes();
+                TEAM4_MOCK_REQUESTS.add(new Team4MockRequest(
+                        exchange.getRequestHeaders().getFirst("X-UniCloud-Event-Id"),
+                        exchange.getRequestHeaders().getFirst("X-UniCloud-Timestamp"),
+                        exchange.getRequestHeaders().getFirst("X-UniCloud-Signature"),
+                        new String(bodyBytes, StandardCharsets.UTF_8)));
+                byte[] response = "{\"status\":\"ok\"}".getBytes(StandardCharsets.UTF_8);
+                exchange.getResponseHeaders().add("Content-Type", "application/json");
+                exchange.sendResponseHeaders(200, response.length);
+                exchange.getResponseBody().write(response);
+                exchange.close();
+            });
+            server.start();
+            return server;
+        } catch (IOException e) {
+            throw new RuntimeException("Could not start Team4 mock webhook server", e);
+        }
+    }
+
     @DynamicPropertySource
     static void configurePostgres(DynamicPropertyRegistry registry) {
         registry.add("spring.datasource.url", POSTGRES::getJdbcUrl);
@@ -47,6 +94,9 @@ class CoursewareApiIntegrationTest {
         registry.add("spring.jpa.database-platform", () -> "org.hibernate.dialect.PostgreSQLDialect");
         registry.add("spring.jpa.hibernate.ddl-auto", () -> "validate");
         registry.add("spring.flyway.enabled", () -> true);
+        registry.add("integrations.team4.webhook-url", () -> "http://localhost:"
+                + TEAM4_MOCK_SERVER.getAddress().getPort() + "/team4-mock/webhook");
+        registry.add("integrations.team4.signing-secret", () -> TEAM4_TEST_SIGNING_SECRET);
     }
 
     @Autowired
@@ -58,11 +108,15 @@ class CoursewareApiIntegrationTest {
     @Autowired
     private JwtTokenService jwtTokenService;
 
+    @Autowired
+    private IntegrationEventRepository integrationEventRepository;
+
+    @Autowired
+    private Team4WebhookDispatcher team4WebhookDispatcher;
+
     private String getTestToken(String username, String role, String email, String sub) {
         return jwtTokenService.createToken(
                 sub,
-                email,
-                username,
                 role,
                 List.of(101L),
                 3600
@@ -827,6 +881,160 @@ class CoursewareApiIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(header().string("Cache-Control", containsString("no-store")))
                 .andExpect(header().string("Cache-Control", containsString("private")));
+    }
+
+    @Test
+    @DisplayName("UC-44: Team 4 outbox events are recorded (pseudonymized), signed and dispatched")
+    void testTeam4IntegrationEventRecordedAndDispatched() throws Exception {
+        TEAM4_MOCK_REQUESTS.clear();
+
+        String teacherToken = getTestToken("teacher1", "TEACHER", "teacher1@tu-sofia.bg", "usr-teacher-1");
+        // externalCourseOfferingId has a unique DB constraint, and getTestToken() always enrolls
+        // the student in course 101 (already used by other tests sharing this database) - so this
+        // test needs its own offering id and a matching enrollment claim, built directly.
+        long courseOfferingId = 104499L;
+        String studentToken = jwtTokenService.createToken(
+                "usr-student-uc44", "studentuc44@tu-sofia.bg", "studentuc44", "STUDENT",
+                List.of(courseOfferingId), 3600);
+
+        String code = "UC44-" + UUID.randomUUID().toString().substring(0, 8);
+        CourseCreateRequest courseReq = CourseCreateRequest.builder()
+                .code(code)
+                .title("Team4 Events Testing")
+                .discipline("CS")
+                .semester("2026W")
+                .externalCourseOfferingId(courseOfferingId)
+                .build();
+
+        String courseJson = mockMvc.perform(post("/api/v1/courses")
+                        .header("Authorization", "Bearer " + teacherToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(courseReq)))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        UUID courseId = objectMapper.readValue(courseJson, CourseResponse.class).getId();
+
+        ModuleCreateRequest modReq = ModuleCreateRequest.builder().title("Module Team4").orderIndex(1).build();
+        String modJson = mockMvc.perform(post("/api/v1/courses/" + courseId + "/modules")
+                        .header("Authorization", "Bearer " + teacherToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(modReq)))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        UUID moduleId = objectMapper.readValue(modJson, ModuleResponse.class).getId();
+
+        LessonCreateRequest lessonReq = LessonCreateRequest.builder().title("Lesson Team4").orderIndex(1).build();
+        String lessonJson = mockMvc.perform(post("/api/v1/modules/" + moduleId + "/lessons")
+                        .header("Authorization", "Bearer " + teacherToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(lessonReq)))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        UUID lessonId = objectMapper.readValue(lessonJson, LessonResponse.class).getId();
+
+        MaterialCreateRequest materialReq = MaterialCreateRequest.builder()
+                .type(MaterialType.NOTES)
+                .title("Team4 Events Material")
+                .fileUrl("https://storage.unicloud.tu-sofia.bg/files/team4-notes.pdf")
+                .fileName("team4-notes.pdf")
+                .mimeType("application/pdf")
+                .hidden(false)
+                .build();
+
+        String materialJson = mockMvc.perform(post("/api/v1/lessons/" + lessonId + "/materials")
+                        .header("Authorization", "Bearer " + teacherToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(materialReq)))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        UUID materialId = objectMapper.readValue(materialJson, MaterialResponse.class).getId();
+
+        // 1. Anonymous view: no identity to pseudonymize, so no "viewed" event is recorded.
+        mockMvc.perform(get("/api/v1/materials/" + materialId))
+                .andExpect(status().isOk());
+        assertThat(countEvents(materialId, IntegrationEventType.MATERIAL_VIEWED)).isZero();
+
+        // 2. Authenticated view -> exactly one "material.viewed" event.
+        mockMvc.perform(get("/api/v1/materials/" + materialId)
+                        .header("Authorization", "Bearer " + studentToken))
+                .andExpect(status().isOk());
+        assertThat(countEvents(materialId, IntegrationEventType.MATERIAL_VIEWED)).isEqualTo(1);
+
+        // 3. A second view moments later is throttled (at most one "viewed" per 30 min, §5.1).
+        mockMvc.perform(get("/api/v1/materials/" + materialId)
+                        .header("Authorization", "Bearer " + studentToken))
+                .andExpect(status().isOk());
+        assertThat(countEvents(materialId, IntegrationEventType.MATERIAL_VIEWED)).isEqualTo(1);
+
+        // 4. Student marks the material as read -> "material.read" event with the documented schema.
+        mockMvc.perform(put("/api/v1/materials/" + materialId + "/read")
+                        .header("Authorization", "Bearer " + studentToken))
+                .andExpect(status().isOk());
+
+        IntegrationEvent readEvent = singleEvent(materialId, IntegrationEventType.MATERIAL_READ);
+        assertThat(readEvent.getStatus()).isEqualTo(IntegrationEventStatus.PENDING);
+        assertThat(readEvent.getCourseOfferingId()).isEqualTo(courseOfferingId);
+        assertThat(readEvent.getMaterialVersion()).isEqualTo(1);
+        assertThat(readEvent.getUserAlias()).matches("p-[0-9a-f]{6}");
+        // The pseudonym, not the OIDC subject, travels with the event (GDPR, §3.3 of INTEGRATIONS.md).
+        assertThat(readEvent.getUserAlias()).doesNotContain("usr-student-uc44");
+
+        JsonNode payload = readEvent.getPayload();
+        assertThat(payload.get("type").asText()).isEqualTo("material.read");
+        assertThat(payload.get("userId").asText()).isEqualTo(readEvent.getUserAlias());
+        assertThat(payload.get("materialId").asText()).isEqualTo(materialId.toString());
+        assertThat(payload.get("courseOfferingId").asLong()).isEqualTo(courseOfferingId);
+        assertThat(payload.has("eventId")).isTrue();
+        assertThat(payload.has("occurredAt")).isTrue();
+
+        // 5. Student removes the read mark -> "material.unread" event.
+        mockMvc.perform(delete("/api/v1/materials/" + materialId + "/read")
+                        .header("Authorization", "Bearer " + studentToken))
+                .andExpect(status().isNoContent());
+        IntegrationEvent unreadEvent = singleEvent(materialId, IntegrationEventType.MATERIAL_UNREAD);
+        assertThat(unreadEvent.getUserAlias()).isEqualTo(readEvent.getUserAlias());
+
+        // 6. Dispatch: at least the "material.read" event above reaches a real HTTP endpoint
+        // (our mock "Team 4" receiver, until Team 4 announces their real address - see
+        // docs/INTEGRATIONS.md §3.5), correctly signed with the shared secret.
+        int delivered = team4WebhookDispatcher.dispatchPendingEvents();
+        assertThat(delivered).isGreaterThanOrEqualTo(3); // viewed + read + unread
+
+        Team4MockRequest received = TEAM4_MOCK_REQUESTS.poll(5, TimeUnit.SECONDS);
+        assertThat(received).isNotNull();
+        String expectedSignature = "sha256=" + hmacHex(TEAM4_TEST_SIGNING_SECRET,
+                received.timestamp() + "." + received.body());
+        assertThat(received.signature()).isEqualTo(expectedSignature);
+        assertThat(received.body()).contains("\"eventId\":\"" + received.eventId() + "\"");
+
+        IntegrationEvent deliveredReadEvent = integrationEventRepository.findById(readEvent.getId()).orElseThrow();
+        assertThat(deliveredReadEvent.getStatus()).isEqualTo(IntegrationEventStatus.DELIVERED);
+        assertThat(deliveredReadEvent.getDeliveredAt()).isNotNull();
+    }
+
+    private long countEvents(UUID materialId, IntegrationEventType type) {
+        return integrationEventRepository.findAll().stream()
+                .filter(e -> materialId.equals(e.getMaterialId()) && e.getEventType() == type)
+                .count();
+    }
+
+    private IntegrationEvent singleEvent(UUID materialId, IntegrationEventType type) {
+        List<IntegrationEvent> matches = integrationEventRepository.findAll().stream()
+                .filter(e -> materialId.equals(e.getMaterialId()) && e.getEventType() == type)
+                .toList();
+        assertThat(matches).hasSize(1);
+        return matches.get(0);
+    }
+
+    private static String hmacHex(String secret, String value) {
+        try {
+            Mac mac = Mac.getInstance("HmacSHA256");
+            mac.init(new SecretKeySpec(secret.getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
+            byte[] digest = mac.doFinal(value.getBytes(StandardCharsets.UTF_8));
+            return HexFormat.of().formatHex(digest);
+        } catch (Exception e) {
+            throw new RuntimeException(e);
+        }
     }
 
     @Test

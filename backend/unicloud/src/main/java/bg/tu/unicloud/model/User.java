@@ -2,7 +2,6 @@ package bg.tu.unicloud.model;
 
 import jakarta.persistence.*;
 import jakarta.validation.constraints.Email;
-import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import lombok.*;
@@ -38,10 +37,9 @@ public class User {
     @Column(name = "id", updatable = false, nullable = false)
     private UUID id;
 
-    @NotBlank
     @Email
     @Size(max = 100)
-    @Column(name = "email", length = 100, nullable = false, unique = true)
+    @Column(name = "email", length = 100, nullable = true, unique = true)
     private String email;
 
     @Size(max = 255)
@@ -52,9 +50,8 @@ public class User {
     @Column(name = "external_subject", length = 255)
     private String externalSubject;
 
-    @NotBlank
     @Size(max = 150)
-    @Column(name = "full_name", length = 150, nullable = false)
+    @Column(name = "full_name", length = 150, nullable = true)
     private String fullName;
 
     @NotNull

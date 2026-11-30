@@ -29,7 +29,7 @@ public class AuthTokenResponse {
     @Schema(description = "Идентификатор на потребителя в UniCloud", example = "7c9e6679-7425-40de-944b-e07fc1f90ae7")
     private UUID userId;
 
-    @Schema(description = "Имейл адрес на потребителя", example = "student01@tu-sofia.bg")
+    @Schema(description = "Незадължителен имейл от локалния профил; null, ако не е зададен")
     private String email;
 
     @Schema(description = "Роля на потребителя", example = "STUDENT")

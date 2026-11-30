@@ -29,10 +29,10 @@ erDiagram
     USERS ||--o{ MATERIAL_VERSIONS : "uploads"
     USERS {
         uuid id PK
-        varchar email UK
+        varchar email UK "nullable"
         varchar password_hash "nullable"
         varchar external_subject UK "OIDC sub"
-        varchar full_name
+        varchar full_name "nullable"
         varchar role
         boolean active
         timestamptz created_at
@@ -152,21 +152,21 @@ erDiagram
 Всички таблици използват **UUID v4** за първични ключове, осигурявайки съвместимост с `API_CONTRACTS.md` и разпределените системи (Екипи 1, 3, 4). Всички клеймове за време се съхраняват в **UTC (`TIMESTAMPTZ`)**.
 
 ### 2.1. Таблица `users`
-Съхранява потребителите и ролите им. Потребителят се свързва с OIDC чрез `external_subject`; `password_hash` остава nullable само за преходна съвместимост и не е основен механизъм за вход.
+Съхранява потребителите и ролите им. Потребителят се свързва с OIDC чрез `external_subject`; `email` и `full_name` са незадължителни и не се вземат от токена. `password_hash` остава nullable само за преходна съвместимост и не е основен механизъм за вход.
 
 | Колона | Тип | Ограничения | Описание |
 | --- | --- | --- | --- |
 | `id` | `UUID` | `PRIMARY KEY DEFAULT gen_random_uuid()` | Уникален идентификатор |
-| `email` | `VARCHAR(100)` | `NOT NULL, UNIQUE` | Потребителски имейл / вход |
+| `email` | `VARCHAR(100)` | `NULL, UNIQUE` | Незадължителен имейл; не се попълва от token claims |
 | `password_hash` | `VARCHAR(255)` | `NULL` | Преходна, незадължителна локална хеширана парола |
 | `external_subject` | `VARCHAR(255)` | `NULL, UNIQUE` | Външен OIDC subject; не се използва като псевдоним за webhook |
-| `full_name` | `VARCHAR(150)` | `NOT NULL` | Име и фамилия |
-| `role` | `VARCHAR(30)` | `NOT NULL, CHECK (role IN ('STUDENT', 'TEACHER', 'ADMIN', 'SERVICE'))` | Роля в системата |
+| `full_name` | `VARCHAR(150)` | `NULL` | Незадължително име; не се попълва от token claims |
+| `role` | `VARCHAR(30)` | `NOT NULL, CHECK (role IN ('STUDENT', 'TEACHER', 'ADMIN', 'DEAN', 'INSPECTOR', 'SERVICE'))` | Роля в системата |
 | `active` | `BOOLEAN` | `NOT NULL DEFAULT true` | Статус на профила |
 | `created_at` | `TIMESTAMPTZ` | `NOT NULL DEFAULT clock_timestamp()` | Дата на създаване |
 
 - **Индекси:**  
-  - `uk_users_email` (UNIQUE B-tree) върху `email`
+  - `uk_users_email` (UNIQUE B-tree) върху `email`; допуска множество `NULL` стойности
   - `uk_users_external_subject` (UNIQUE B-tree) върху `external_subject`
 
 ---

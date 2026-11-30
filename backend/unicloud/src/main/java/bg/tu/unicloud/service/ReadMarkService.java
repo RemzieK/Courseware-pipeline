@@ -1,9 +1,11 @@
 package bg.tu.unicloud.service;
 
 import bg.tu.unicloud.dto.CourseProgressResponse;
+import bg.tu.unicloud.dto.CourseReadSummaryResponse;
 import bg.tu.unicloud.dto.ReadMarkResponse;
 import bg.tu.unicloud.exception.AccessForbiddenException;
 import bg.tu.unicloud.exception.ResourceNotFoundException;
+import bg.tu.unicloud.integration.Team4EventPublisher;
 import bg.tu.unicloud.model.Course;
 import bg.tu.unicloud.model.Material;
 import bg.tu.unicloud.model.ReadMark;
@@ -11,6 +13,7 @@ import bg.tu.unicloud.model.Role;
 import bg.tu.unicloud.model.User;
 import bg.tu.unicloud.repository.MaterialRepository;
 import bg.tu.unicloud.repository.ReadMarkRepository;
+import bg.tu.unicloud.security.AuthenticatedUser;
 import bg.tu.unicloud.security.CurrentUserService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -30,6 +33,7 @@ public class ReadMarkService {
     private final MaterialRepository materialRepository;
     private final CourseService courseService;
     private final CurrentUserService currentUserService;
+    private final Team4EventPublisher team4EventPublisher;
 
     @Transactional
     public ReadMarkResponse markAsRead(UUID materialId) {
@@ -62,6 +66,10 @@ public class ReadMarkService {
         log.info("Material marked as read: materialId={}, userId={}, version={}",
                 materialId, currentUser.getId(), material.getCurrentVersion());
 
+        // Same transaction as the read-mark write (transactional outbox, docs/ADR-001-availability.md §4):
+        // either both land or both roll back.
+        team4EventPublisher.recordMaterialRead(currentUser, material, material.getCurrentVersion());
+
         return mapToResponse(saved);
     }
 
@@ -72,8 +80,13 @@ public class ReadMarkService {
             throw new AccessForbiddenException("Само студенти могат да премахват отметки за прочетено.");
         }
 
+        Material material = materialRepository.findById(materialId)
+                .orElseThrow(() -> new ResourceNotFoundException("Материалът с ID " + materialId + " не е намерен."));
+
         readMarkRepository.deleteByUserIdAndMaterialId(currentUser.getId(), materialId);
         log.info("Material read mark removed: materialId={}, userId={}", materialId, currentUser.getId());
+
+        team4EventPublisher.recordMaterialUnread(currentUser, material);
     }
 
     @Transactional(readOnly = true)
@@ -102,6 +115,20 @@ public class ReadMarkService {
                 .progressPercentage(Math.round(progressPct * 10.0) / 10.0)
                 .readMarks(dtos)
                 .build();
+    }
+
+    @Transactional(readOnly = true)
+    public CourseReadSummaryResponse getCourseReadSummary(UUID courseId) {
+        AuthenticatedUser currentUser = currentUserService.requireAuthenticatedUser();
+        if (currentUser.getRole() != Role.DEAN) {
+            throw new AccessForbiddenException("Обобщена статистика е достъпна само за ролята DEAN.");
+        }
+
+        Course course = courseService.getCourseEntity(courseId);
+        return new CourseReadSummaryResponse(
+                course.getId(),
+                course.getCode(),
+                readMarkRepository.getMaterialReadSummariesByCourseId(courseId, Role.STUDENT));
     }
 
     public ReadMarkResponse mapToResponse(ReadMark readMark) {
