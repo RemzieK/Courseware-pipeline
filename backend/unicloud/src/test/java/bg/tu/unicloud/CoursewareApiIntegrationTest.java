@@ -1179,6 +1179,70 @@ class CoursewareApiIntegrationTest {
     }
 
     @Test
+    @DisplayName("UC-10 dry-run finding: unsupported HTTP method returns 405, not 500")
+    void testUnsupportedHttpMethodReturnsMethodNotAllowed() throws Exception {
+        String teacherToken = getTestToken("teacher1", "TEACHER", "teacher1@tu-sofia.bg", "usr-teacher-1");
+
+        String code = "UC10-" + UUID.randomUUID().toString().substring(0, 8);
+        CourseCreateRequest courseReq = CourseCreateRequest.builder()
+                .code(code)
+                .title("Method Not Allowed Testing")
+                .discipline("CS")
+                .semester("2026W")
+                .build();
+
+        String courseJson = mockMvc.perform(post("/api/v1/courses")
+                        .header("Authorization", "Bearer " + teacherToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(courseReq)))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        UUID courseId = objectMapper.readValue(courseJson, CourseResponse.class).getId();
+
+        ModuleCreateRequest modReq = ModuleCreateRequest.builder().title("Module").orderIndex(1).build();
+        String modJson = mockMvc.perform(post("/api/v1/courses/" + courseId + "/modules")
+                        .header("Authorization", "Bearer " + teacherToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(modReq)))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        UUID moduleId = objectMapper.readValue(modJson, ModuleResponse.class).getId();
+
+        LessonCreateRequest lessonReq = LessonCreateRequest.builder().title("Lesson").orderIndex(1).build();
+        String lessonJson = mockMvc.perform(post("/api/v1/modules/" + moduleId + "/lessons")
+                        .header("Authorization", "Bearer " + teacherToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(lessonReq)))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        UUID lessonId = objectMapper.readValue(lessonJson, LessonResponse.class).getId();
+
+        MaterialCreateRequest materialReq = MaterialCreateRequest.builder()
+                .type(MaterialType.NOTES)
+                .title("Method Not Allowed Material")
+                .fileUrl("https://storage.unicloud.tu-sofia.bg/files/method-notes.pdf")
+                .fileName("method-notes.pdf")
+                .mimeType("application/pdf")
+                .build();
+        String materialJson = mockMvc.perform(post("/api/v1/lessons/" + lessonId + "/materials")
+                        .header("Authorization", "Bearer " + teacherToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(materialReq)))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        UUID materialId = objectMapper.readValue(materialJson, MaterialResponse.class).getId();
+
+        // MaterialController maps GET/PATCH/POST for /{materialId} but not DELETE - this used to
+        // surface as a bare 500 (GlobalExceptionHandler's catch-all intercepted
+        // HttpRequestMethodNotSupportedException before Spring's own 405 handling could apply).
+        mockMvc.perform(delete("/api/v1/materials/" + materialId)
+                        .header("Authorization", "Bearer " + teacherToken))
+                .andExpect(status().isMethodNotAllowed())
+                .andExpect(jsonPath("$.status").value(405))
+                .andExpect(jsonPath("$.error").value("METHOD_NOT_ALLOWED"));
+    }
+
+    @Test
     @DisplayName("UC-13: Safe upload controls reject executables (415) and oversized files (413)")
     void testFileSecurityPolicyRejections() throws Exception {
         String teacherToken = getTestToken("teacher1", "TEACHER", "teacher1@tu-sofia.bg", "usr-teacher-1");
