@@ -1,0 +1,18 @@
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+scrape_configs:
+  # Scrape every backend directly (NOT through Nginx), so each instance
+  # gets its own `instance` label and the "distribution" panel works.
+  - job_name: backend
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets:
+          - backend1:8080
+          - backend2:8080
+          - backend3:8080
+
+  - job_name: prometheus
+    static_configs:
+      - targets: ['localhost:9090']

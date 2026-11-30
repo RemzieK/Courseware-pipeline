@@ -1,0 +1,48 @@
+x-backend-metrics: &backend-metrics
+  # Enables histogram buckets for http.server.requests (needed for p95).
+  # Passed as a JVM system property so it does not depend on env-var binding rules.
+  JAVA_TOOL_OPTIONS: "-Dmanagement.metrics.distribution.percentiles-histogram.http.server.requests=true"
+
+services:
+  backend1:
+    environment: *backend-metrics
+  backend2:
+    environment: *backend-metrics
+  backend3:
+    environment: *backend-metrics
+
+  prometheus:
+    image: prom/prometheus:latest
+    restart: unless-stopped
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.retention.time=30d
+    volumes:
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus_data:/prometheus
+    ports:
+      - "127.0.0.1:9090:9090"
+    depends_on:
+      - backend1
+      - backend2
+      - backend3
+
+  grafana:
+    image: grafana/grafana:latest
+    restart: unless-stopped
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?set GRAFANA_ADMIN_PASSWORD in .env}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+    volumes:
+      - grafana_data:/var/lib/grafana
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    ports:
+      - "127.0.0.1:3001:3000"   # 3000 is already used by the frontend
+    depends_on:
+      - prometheus
+
+volumes:
+  prometheus_data:
+  grafana_data:
