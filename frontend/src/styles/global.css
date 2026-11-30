@@ -593,3 +593,101 @@ mark {
   align-items: center;
   color: var(--text);
 }
+
+
+
+/* UC-39: Material preview and read status */
+
+.material-reading {
+  margin-top: 20px;
+  padding: 24px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+
+.material-reading-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 16px;
+  margin-bottom: 20px;
+}
+
+.material-reading-header h2 {
+  margin-bottom: 8px;
+  font-size: 1.2rem;
+}
+
+.read-status {
+  color: var(--muted);
+  font-size: 0.95rem;
+}
+
+.read-status-done {
+  color: var(--success);
+  font-weight: 600;
+}
+
+.read-button {
+  padding: 10px 16px;
+  color: #fff;
+  background: var(--primary);
+  border: 0;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.read-button:hover {
+  opacity: 0.9;
+}
+
+.read-button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.read-button-done {
+  color: var(--text);
+  background: #e8edf3;
+}
+
+.material-reading-content {
+  display: grid;
+  gap: 12px;
+}
+
+.material-reading-content a {
+  color: var(--primary);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.material-reading-content a:hover {
+  text-decoration: underline;
+}
+
+.material-pdf-viewer {
+  width: 100%;
+  height: 75vh;
+  min-height: 450px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+
+@media (max-width: 600px) {
+  .material-reading {
+    padding: 16px;
+  }
+
+  .material-reading-header {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .material-pdf-viewer {
+    height: 60vh;
+    min-height: 350px;
+  }
+}

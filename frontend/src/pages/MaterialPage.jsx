@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import api from "../services/api";
 import { useAuth } from "../context/AuthContext";
+import MaterialReadStatus from "../components/materials/MaterialReadStatus";
 
 const MAX_FILE_SIZE = 50 * 1024 * 1024;
 
@@ -351,6 +352,8 @@ function MaterialPage() {
           </>
         )}
       </div>
+
+      <MaterialReadStatus material={material} />
 
       {canManageMaterial && material.type !== "VIDEO_LINK" && (
         <div className="card material-version-section">
