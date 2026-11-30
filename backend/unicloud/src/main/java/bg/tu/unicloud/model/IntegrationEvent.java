@@ -3,7 +3,6 @@ package bg.tu.unicloud.model;
 import com.fasterxml.jackson.databind.JsonNode;
 import jakarta.persistence.*;
 import jakarta.validation.constraints.Min;
-import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import lombok.*;
@@ -48,9 +47,11 @@ public class IntegrationEvent {
     @Column(name = "occurred_at", nullable = false)
     private Instant occurredAt;
 
-    @NotBlank
+    // Nullable: content events like material.published have no student involved, so no
+    // pseudonym to attach (docs/API_CONTRACTS.md §5.4 - "Няма userId, събитието е за
+    // съдържание, не за студент").
     @Size(max = 255)
-    @Column(name = "user_alias", length = 255, nullable = false)
+    @Column(name = "user_alias", length = 255)
     private String userAlias;
 
     @Column(name = "course_offering_id")

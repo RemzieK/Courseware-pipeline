@@ -61,6 +61,16 @@ public class Team4EventPublisher {
         record(IntegrationEventType.MATERIAL_VIEWED, alias, material, material.getCurrentVersion());
     }
 
+    /**
+     * Records a "published" event when a material becomes visible to students - a content
+     * event with no student involved, so unlike the others it carries no pseudonym, just
+     * {@code materialType}/{@code title} (docs/API_CONTRACTS.md §5.4).
+     */
+    @Transactional
+    public void recordMaterialPublished(Material material) {
+        record(IntegrationEventType.MATERIAL_PUBLISHED, (String) null, material, material.getCurrentVersion());
+    }
+
     private void record(IntegrationEventType type, User user, Material material, int version) {
         record(type, userAliasService.aliasFor(user), material, version);
     }
@@ -69,6 +79,7 @@ public class Team4EventPublisher {
         Long courseOfferingId = resolveCourseOfferingId(material);
         Instant now = Instant.now();
         UUID eventId = UUID.randomUUID();
+        boolean contentEvent = userAlias == null;
 
         Team4EventPayload payload = Team4EventPayload.builder()
                 .eventId(eventId)
@@ -78,6 +89,8 @@ public class Team4EventPublisher {
                 .courseOfferingId(courseOfferingId)
                 .materialId(material.getId())
                 .version(version)
+                .materialType(contentEvent ? material.getType().name() : null)
+                .title(contentEvent ? material.getTitle() : null)
                 .build();
 
         IntegrationEvent event = IntegrationEvent.builder()

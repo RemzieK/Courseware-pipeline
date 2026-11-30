@@ -330,23 +330,23 @@ erDiagram
 | --- | --- | --- | --- |
 | `id` | `UUID` | `PRIMARY KEY DEFAULT gen_random_uuid()` | Вътрешен ключ |
 | `event_id` | `UUID` | `NOT NULL, UNIQUE` | Идентификатор за дедупликация при получателя |
-| `event_type` | `VARCHAR(30)` | `NOT NULL` | `material.viewed`, `material.read`, `material.unread` или `material.uploaded` |
-| `occurred_at` | `TIMESTAMPTZ` | `NOT NULL` | Време на настъпване на събитието |
-| `user_alias` | `VARCHAR(255)` | `NOT NULL` | Псевдоним за интеграцията; не OIDC subject, вътрешен UUID, имейл или име |
+| `event_type` | `VARCHAR(30)` | `NOT NULL` | `material.viewed`, `material.read`, `material.unread`, `material.uploaded` или `material.published` |
+| `occurred_at` | `TIMESTAMPTZ` | `NOT NULL` | Време на настъпване на събитието; при dead-letter резубмит (UC-75) се опреснява на текущото време, за да получи събитието нов 24-часов прозорец за доставка |
+| `user_alias` | `VARCHAR(255)` | `NULL` (UC-75) | Псевдоним за интеграцията; не OIDC subject, вътрешен UUID, имейл или име. `NULL` за събития за съдържание (`material.published`) – няма студент, няма псевдоним |
 | `course_offering_id` | `BIGINT` | `NULL` | Външен идентификатор на предлагането |
 | `material_id` | `UUID` | `NULL` | Идентификатор на материал |
 | `material_version` | `INT` | `NULL` | Версия на материала при събитието |
 | `payload` | `JSONB` | `NOT NULL` | Тяло на webhook събитието |
 | `delivered_at` | `TIMESTAMPTZ` | `NULL` | Успешно приемане от получателя |
 | `next_retry_at` | `TIMESTAMPTZ` | `NULL` | Най-ранно време за следващ опит |
-| `retry_count` | `INT` | `NOT NULL DEFAULT 0, 0..3` | Брояч на опитите; максимум три опита |
+| `retry_count` | `INT` | `NOT NULL DEFAULT 0, 0..3` | Брояч на опитите; ограничен до 3 от CHECK ограничение – 15-минутният повтарящ се период (UC-75) продължава, без да увеличава повече колоната (вж. `idx_integration_events_retry`) |
 | `status` | `VARCHAR(20)` | `NOT NULL DEFAULT 'PENDING'` | `PENDING`, `DELIVERED` или `FAILED` |
 | `last_error` | `TEXT` | `NULL` | Последна грешка при доставяне |
 
 - **Индекси и ограничения:**
   - `uk_integration_events_event_id` (UNIQUE B-tree) върху `event_id` — не позволява дублиране.
   - `idx_integration_events_retry` (B-tree) върху `(status, next_retry_at)` — намиране на чакащи събития за изпращане.
-  - Успешно доставените събития са `DELIVERED` и не се изпращат повторно; повторните опити се ограничават до три чрез `retry_count`.
+  - Успешно доставените събития са `DELIVERED` и не се изпращат повторно. Неуспешните опитват по схема 10s/1min/5min/15min (после на всеки 15 мин) до 24 ч. от `occurred_at`, после минават в `FAILED` (dead letter) – **никога не се изтриват**, `POST /api/v1/integrations/team4-events/dead-letters/resubmit` (ADMIN) ги връща в `PENDING`.
 - `user_alias` се създава извън базата чрез HMAC с отделен environment secret; тайната и реалният OIDC subject не се съхраняват в outbox payload-а.
 
 `ASSIGNMENT` остава тип `Material`, а условието и историята му се пазят в `Material`/`MaterialVersion`. Не се добавят модели за срокове, точки, предавания, оценки или тестове; тестовете са отговорност на Екип 3.

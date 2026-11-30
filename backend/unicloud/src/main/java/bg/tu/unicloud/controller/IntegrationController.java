@@ -3,7 +3,9 @@ package bg.tu.unicloud.controller;
 import bg.tu.unicloud.dto.AssignmentIntegrationResponse;
 import bg.tu.unicloud.dto.CourseMaterialCountResponse;
 import bg.tu.unicloud.dto.PagedResponse;
+import bg.tu.unicloud.dto.Team4ResubmitResponse;
 import bg.tu.unicloud.exception.BadRequestException;
+import bg.tu.unicloud.integration.Team4WebhookDispatcher;
 import bg.tu.unicloud.service.IntegrationService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.media.Content;
@@ -14,6 +16,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.http.CacheControl;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -24,10 +27,11 @@ import java.util.List;
 @RestController
 @RequestMapping("/api/v1/integrations")
 @RequiredArgsConstructor
-@Tag(name = "Integrations", description = "Интеграционни точки за Екип 3 (AutoJudge)")
+@Tag(name = "Integrations", description = "Интеграционни точки за Екип 3 (AutoJudge) и Екип 4")
 public class IntegrationController {
 
     private final IntegrationService integrationService;
+    private final Team4WebhookDispatcher team4WebhookDispatcher;
 
     @GetMapping("/courses/materials/count")
     @Operation(
@@ -88,5 +92,22 @@ public class IntegrationController {
         return ResponseEntity.ok()
                 .cacheControl(CacheControl.noStore().cachePrivate())
                 .body(response);
+    }
+
+    @PostMapping("/team4-events/dead-letters/resubmit")
+    @Operation(
+            summary = "Ръчно повторно пускане на dead-letter събития към Екип 4 (UC-75)",
+            description = """
+                    Изисква роля ADMIN. Връща всички събития в статус FAILED (без доставка след 24 ч.
+                    повторни опити) обратно в PENDING, с нулиран брояч на опитите - за нов пълен цикъл
+                    от 24 ч. Нищо не се изтрива; „повторно пускане“ по docs/API_CONTRACTS.md §5.4.
+                    """)
+    @ApiResponse(responseCode = "200", description = "Резубмитнатите събития",
+            content = @Content(schema = @Schema(implementation = Team4ResubmitResponse.class)))
+    public ResponseEntity<Team4ResubmitResponse> resubmitDeadLetters() {
+        int count = team4WebhookDispatcher.resubmitDeadLetters();
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore().cachePrivate())
+                .body(Team4ResubmitResponse.builder().resubmittedCount(count).build());
     }
 }

@@ -32,6 +32,7 @@ import javax.crypto.spec.SecretKeySpec;
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
+import java.time.Instant;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.UUID;
@@ -58,6 +59,8 @@ class CoursewareApiIntegrationTest {
     private static final LinkedBlockingQueue<Team4MockRequest> TEAM4_MOCK_REQUESTS = new LinkedBlockingQueue<>();
     private static final HttpServer TEAM4_MOCK_SERVER = startTeam4MockServer();
     private static final String TEAM4_TEST_SIGNING_SECRET = "test-signing-secret-not-for-production";
+    /** UC-75: flips the mock receiver to 503 so tests can simulate "Team 4 is down". */
+    private static final java.util.concurrent.atomic.AtomicBoolean TEAM4_DOWN = new java.util.concurrent.atomic.AtomicBoolean(false);
 
     private record Team4MockRequest(String eventId, String timestamp, String signature, String body) {
     }
@@ -72,6 +75,13 @@ class CoursewareApiIntegrationTest {
                         exchange.getRequestHeaders().getFirst("X-UniCloud-Timestamp"),
                         exchange.getRequestHeaders().getFirst("X-UniCloud-Signature"),
                         new String(bodyBytes, StandardCharsets.UTF_8)));
+                if (TEAM4_DOWN.get()) {
+                    byte[] down = "down".getBytes(StandardCharsets.UTF_8);
+                    exchange.sendResponseHeaders(503, down.length);
+                    exchange.getResponseBody().write(down);
+                    exchange.close();
+                    return;
+                }
                 byte[] response = "{\"status\":\"ok\"}".getBytes(StandardCharsets.UTF_8);
                 exchange.getResponseHeaders().add("Content-Type", "application/json");
                 exchange.sendResponseHeaders(200, response.length);
@@ -1033,6 +1043,244 @@ class CoursewareApiIntegrationTest {
         } catch (Exception e) {
             throw new RuntimeException(e);
         }
+    }
+
+    @Test
+    @DisplayName("UC-75: Events wait while Team 4 is down and deliver after recovery - no loss, no duplicate eventId")
+    void testTeam4RetriesWithBackoffAndDeliversAfterRecovery() throws Exception {
+        TEAM4_MOCK_REQUESTS.clear();
+        TEAM4_DOWN.set(false);
+
+        String teacherToken = getTestToken("teacher1", "TEACHER", "teacher1@tu-sofia.bg", "usr-teacher-1");
+        long courseOfferingId = 107501L;
+        String studentToken = jwtTokenService.createToken(
+                "usr-student-uc75a", "STUDENT", List.of(courseOfferingId), 3600);
+
+        UUID materialId = createCourseModuleLessonMaterial(teacherToken, "UC75A", courseOfferingId, "Retry Material").materialId();
+
+        // Student marks as read while Team 4 is reachable - the event is just created, not yet dispatched.
+        mockMvc.perform(put("/api/v1/materials/" + materialId + "/read")
+                        .header("Authorization", "Bearer " + studentToken))
+                .andExpect(status().isOk());
+        IntegrationEvent event = singleEvent(materialId, IntegrationEventType.MATERIAL_READ);
+        UUID eventId = event.getEventId();
+
+        // Team 4 goes down. First dispatch attempt fails -> stays PENDING, backoff stage 1 (10s).
+        TEAM4_DOWN.set(true);
+        assertThat(team4WebhookDispatcher.dispatchPendingEvents()).isZero();
+        IntegrationEvent afterFirstFailure = integrationEventRepository.findById(event.getId()).orElseThrow();
+        assertThat(afterFirstFailure.getStatus()).isEqualTo(IntegrationEventStatus.PENDING);
+        assertThat(afterFirstFailure.getRetryCount()).isEqualTo(1);
+        assertThat(afterFirstFailure.getNextRetryAt()).isAfter(Instant.now());
+
+        // Simulate the 10s backoff having elapsed, still down -> second failure, backoff stage 2 (1min).
+        afterFirstFailure.setNextRetryAt(Instant.now().minusSeconds(1));
+        integrationEventRepository.save(afterFirstFailure);
+        assertThat(team4WebhookDispatcher.dispatchPendingEvents()).isZero();
+        IntegrationEvent afterSecondFailure = integrationEventRepository.findById(event.getId()).orElseThrow();
+        assertThat(afterSecondFailure.getStatus()).isEqualTo(IntegrationEventStatus.PENDING);
+        assertThat(afterSecondFailure.getRetryCount()).isEqualTo(2);
+
+        // Team 4 recovers. Simulate the next backoff having elapsed -> delivered.
+        TEAM4_DOWN.set(false);
+        afterSecondFailure.setNextRetryAt(Instant.now().minusSeconds(1));
+        integrationEventRepository.save(afterSecondFailure);
+        // >=1, not ==1: this dispatch pass may also flush other now-dispatchable events sharing
+        // the same Postgres (e.g. this test's own material.published); the per-row assertions
+        // below are what actually verify THIS event's outcome.
+        assertThat(team4WebhookDispatcher.dispatchPendingEvents()).isGreaterThanOrEqualTo(1);
+
+        IntegrationEvent delivered = integrationEventRepository.findById(event.getId()).orElseThrow();
+        assertThat(delivered.getStatus()).isEqualTo(IntegrationEventStatus.DELIVERED);
+        assertThat(delivered.getDeliveredAt()).isNotNull();
+
+        // Exactly one row for this action throughout - not lost, not duplicated.
+        assertThat(countEvents(materialId, IntegrationEventType.MATERIAL_READ)).isEqualTo(1);
+
+        // Team 4 received 3 requests for THIS event (2 failed while down, 1 succeeded) - every
+        // single one carried the SAME eventId, since retries resend the same event rather than
+        // minting a new one each time. (dispatchPendingEvents() also sweeps in this test's own
+        // incidental material.published event and - sharing one Postgres across the whole test
+        // class - possibly other tests' pending events, so we filter to this eventId rather than
+        // asserting the queue's total size.)
+        List<Team4MockRequest> requestsForThisEvent = TEAM4_MOCK_REQUESTS.stream()
+                .filter(r -> r.eventId().equals(eventId.toString()))
+                .toList();
+        assertThat(requestsForThisEvent).hasSize(3);
+    }
+
+    @Test
+    @DisplayName("UC-75: Event dead-letters after 24h without delivery and can be resubmitted - never lost")
+    void testTeam4DeadLettersAfter24hAndResubmits() throws Exception {
+        TEAM4_MOCK_REQUESTS.clear();
+        TEAM4_DOWN.set(true);
+
+        String teacherToken = getTestToken("teacher1", "TEACHER", "teacher1@tu-sofia.bg", "usr-teacher-1");
+        long courseOfferingId = 107502L;
+        String studentToken = jwtTokenService.createToken(
+                "usr-student-uc75b", "STUDENT", List.of(courseOfferingId), 3600);
+
+        UUID materialId = createCourseModuleLessonMaterial(teacherToken, "UC75B", courseOfferingId, "Dead Letter Material").materialId();
+
+        mockMvc.perform(put("/api/v1/materials/" + materialId + "/read")
+                        .header("Authorization", "Bearer " + studentToken))
+                .andExpect(status().isOk());
+        IntegrationEvent event = singleEvent(materialId, IntegrationEventType.MATERIAL_READ);
+
+        // Simulate this event having occurred more than 24h ago (already past the retry window).
+        event.setOccurredAt(Instant.now().minus(25, java.time.temporal.ChronoUnit.HOURS));
+        integrationEventRepository.save(event);
+
+        // Still down -> this failure crosses the 24h mark -> dead letter (FAILED), row kept, not deleted.
+        assertThat(team4WebhookDispatcher.dispatchPendingEvents()).isZero();
+        IntegrationEvent deadLetter = integrationEventRepository.findById(event.getId()).orElseThrow();
+        assertThat(deadLetter.getStatus()).isEqualTo(IntegrationEventStatus.FAILED);
+        assertThat(integrationEventRepository.findById(event.getId())).isPresent(); // never deleted
+
+        // A dead-lettered event is invisible to the normal dispatch query...
+        assertThat(team4WebhookDispatcher.dispatchPendingEvents()).isZero();
+
+        // ...but "повторно пускане" brings it back for a fresh 24h window.
+        int resubmitted = team4WebhookDispatcher.resubmitDeadLetters();
+        assertThat(resubmitted).isGreaterThanOrEqualTo(1);
+        IntegrationEvent resubmittedEvent = integrationEventRepository.findById(event.getId()).orElseThrow();
+        assertThat(resubmittedEvent.getStatus()).isEqualTo(IntegrationEventStatus.PENDING);
+        assertThat(resubmittedEvent.getRetryCount()).isZero();
+        assertThat(resubmittedEvent.getOccurredAt()).isAfterOrEqualTo(Instant.now().minusSeconds(5)); // reset, fresh window
+
+        // Team 4 recovers - the resubmitted event now delivers.
+        TEAM4_DOWN.set(false);
+        assertThat(team4WebhookDispatcher.dispatchPendingEvents()).isGreaterThanOrEqualTo(1);
+        IntegrationEvent finallyDelivered = integrationEventRepository.findById(event.getId()).orElseThrow();
+        assertThat(finallyDelivered.getStatus()).isEqualTo(IntegrationEventStatus.DELIVERED);
+
+        // Still exactly one row - dead-lettering and resubmission never duplicated it.
+        assertThat(countEvents(materialId, IntegrationEventType.MATERIAL_READ)).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("UC-75: Only ADMIN can resubmit dead letters; material.published fires on creation and on unhide")
+    void testResubmitIsAdminOnlyAndMaterialPublishedEvent() throws Exception {
+        String teacherToken = getTestToken("teacher1", "TEACHER", "teacher1@tu-sofia.bg", "usr-teacher-1");
+        String studentToken = getTestToken("student1", "STUDENT", "student1@tu-sofia.bg", "usr-student-1");
+        String adminToken = getTestToken("admin1", "ADMIN", "admin1@tu-sofia.bg", "usr-admin-1");
+
+        mockMvc.perform(post("/api/v1/integrations/team4-events/dead-letters/resubmit")
+                        .header("Authorization", "Bearer " + teacherToken))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(post("/api/v1/integrations/team4-events/dead-letters/resubmit")
+                        .header("Authorization", "Bearer " + studentToken))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(post("/api/v1/integrations/team4-events/dead-letters/resubmit")
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.resubmittedCount").isNumber());
+
+        // material.published: fires immediately for a non-hidden material created...
+        long courseOfferingId = 107503L;
+        MaterialFixture fixture = createCourseModuleLessonMaterial(teacherToken, "UC75C", courseOfferingId, "Published Material");
+        UUID materialId = fixture.materialId();
+        assertThat(countEvents(materialId, IntegrationEventType.MATERIAL_PUBLISHED)).isEqualTo(1);
+
+        IntegrationEvent publishedEvent = singleEvent(materialId, IntegrationEventType.MATERIAL_PUBLISHED);
+        assertThat(publishedEvent.getUserAlias()).isNull(); // content event, no student
+        JsonNode payload = publishedEvent.getPayload();
+        assertThat(payload.has("userId")).isFalse();
+        assertThat(payload.get("materialType").asText()).isEqualTo("NOTES");
+        assertThat(payload.get("title").asText()).isEqualTo("Published Material");
+
+        // ...and again when a hidden material is explicitly unhidden (but not on other edits).
+        MaterialCreateRequest hiddenReq = MaterialCreateRequest.builder()
+                .type(MaterialType.NOTES)
+                .title("Initially Hidden")
+                .fileUrl("https://storage.unicloud.tu-sofia.bg/files/hidden.pdf")
+                .fileName("hidden.pdf")
+                .mimeType("application/pdf")
+                .hidden(true)
+                .build();
+        UUID hiddenLessonId = fixture.lessonId();
+        String hiddenMaterialJson = mockMvc.perform(post("/api/v1/lessons/" + hiddenLessonId + "/materials")
+                        .header("Authorization", "Bearer " + teacherToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(hiddenReq)))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        UUID hiddenMaterialId = objectMapper.readValue(hiddenMaterialJson, MaterialResponse.class).getId();
+        assertThat(countEvents(hiddenMaterialId, IntegrationEventType.MATERIAL_PUBLISHED)).isZero();
+
+        MaterialUpdateRequest unhide = MaterialUpdateRequest.builder().hidden(false).build();
+        mockMvc.perform(patch("/api/v1/materials/" + hiddenMaterialId)
+                        .header("Authorization", "Bearer " + teacherToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(unhide)))
+                .andExpect(status().isOk());
+        assertThat(countEvents(hiddenMaterialId, IntegrationEventType.MATERIAL_PUBLISHED)).isEqualTo(1);
+
+        // A further edit that doesn't touch "hidden" must not fire a second published event.
+        MaterialUpdateRequest titleOnly = MaterialUpdateRequest.builder().title("Renamed").build();
+        mockMvc.perform(patch("/api/v1/materials/" + hiddenMaterialId)
+                        .header("Authorization", "Bearer " + teacherToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(titleOnly)))
+                .andExpect(status().isOk());
+        assertThat(countEvents(hiddenMaterialId, IntegrationEventType.MATERIAL_PUBLISHED)).isEqualTo(1);
+    }
+
+    private record MaterialFixture(UUID materialId, UUID lessonId) {
+    }
+
+    private MaterialFixture createCourseModuleLessonMaterial(String teacherToken, String codePrefix, long courseOfferingId,
+            String materialTitle) throws Exception {
+        String code = codePrefix + "-" + UUID.randomUUID().toString().substring(0, 8);
+        CourseCreateRequest courseReq = CourseCreateRequest.builder()
+                .code(code)
+                .title("Team4 Delivery Testing " + codePrefix)
+                .discipline("CS")
+                .semester("2026W")
+                .externalCourseOfferingId(courseOfferingId)
+                .build();
+        String courseJson = mockMvc.perform(post("/api/v1/courses")
+                        .header("Authorization", "Bearer " + teacherToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(courseReq)))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        UUID courseId = objectMapper.readValue(courseJson, CourseResponse.class).getId();
+
+        ModuleCreateRequest modReq = ModuleCreateRequest.builder().title("Module " + codePrefix).orderIndex(1).build();
+        String modJson = mockMvc.perform(post("/api/v1/courses/" + courseId + "/modules")
+                        .header("Authorization", "Bearer " + teacherToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(modReq)))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        UUID moduleId = objectMapper.readValue(modJson, ModuleResponse.class).getId();
+
+        LessonCreateRequest lessonReq = LessonCreateRequest.builder().title("Lesson " + codePrefix).orderIndex(1).build();
+        String lessonJson = mockMvc.perform(post("/api/v1/modules/" + moduleId + "/lessons")
+                        .header("Authorization", "Bearer " + teacherToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(lessonReq)))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        UUID lessonId = objectMapper.readValue(lessonJson, LessonResponse.class).getId();
+
+        MaterialCreateRequest materialReq = MaterialCreateRequest.builder()
+                .type(MaterialType.NOTES)
+                .title(materialTitle)
+                .fileUrl("https://storage.unicloud.tu-sofia.bg/files/" + codePrefix.toLowerCase() + "-notes.pdf")
+                .fileName(codePrefix.toLowerCase() + "-notes.pdf")
+                .mimeType("application/pdf")
+                .hidden(false)
+                .build();
+        String materialJson = mockMvc.perform(post("/api/v1/lessons/" + lessonId + "/materials")
+                        .header("Authorization", "Bearer " + teacherToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(materialReq)))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        UUID materialId = objectMapper.readValue(materialJson, MaterialResponse.class).getId();
+        return new MaterialFixture(materialId, lessonId);
     }
 
     @Test

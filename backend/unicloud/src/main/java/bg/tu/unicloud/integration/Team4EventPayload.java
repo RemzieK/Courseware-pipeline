@@ -8,9 +8,10 @@ import java.time.Instant;
 import java.util.UUID;
 
 /**
- * Wire format for events sent to Team 4, matching docs/API_CONTRACTS.md section 5.1 exactly
+ * Wire format for events sent to Team 4, matching docs/API_CONTRACTS.md section 5.1/5.4 exactly
  * (field names and presence). {@code userId} is a pseudonym (see {@link UserAliasService}),
- * never a name, email or OIDC subject.
+ * never a name, email or OIDC subject - and is absent for content events ({@code
+ * material.published}), which carry {@code materialType}/{@code title} instead of a student.
  */
 @Value
 @Builder
@@ -23,4 +24,6 @@ public class Team4EventPayload {
     Long courseOfferingId;
     UUID materialId;
     Integer version;
+    String materialType;
+    String title;
 }
