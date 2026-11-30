@@ -593,3 +593,287 @@ mark {
   align-items: center;
   color: var(--text);
 }
+
+
+
+/* UC-39: Material preview and read status */
+
+.material-reading {
+  margin-top: 20px;
+  padding: 24px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+
+.material-reading-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 16px;
+  margin-bottom: 20px;
+}
+
+.material-reading-header h2 {
+  margin-bottom: 8px;
+  font-size: 1.2rem;
+}
+
+.read-status {
+  color: var(--muted);
+  font-size: 0.95rem;
+}
+
+.read-status-done {
+  color: var(--success);
+  font-weight: 600;
+}
+
+.read-button {
+  padding: 10px 16px;
+  color: #fff;
+  background: var(--primary);
+  border: 0;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.read-button:hover {
+  opacity: 0.9;
+}
+
+.read-button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.read-button-done {
+  color: var(--text);
+  background: #e8edf3;
+}
+
+.material-reading-content {
+  display: grid;
+  gap: 12px;
+}
+
+.material-reading-content a {
+  color: var(--primary);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.material-reading-content a:hover {
+  text-decoration: underline;
+}
+
+.material-pdf-viewer {
+  width: 100%;
+  height: 75vh;
+  min-height: 450px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+
+@media (max-width: 600px) {
+  .material-reading {
+    padding: 16px;
+  }
+
+  .material-reading-header {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .material-pdf-viewer {
+    height: 60vh;
+    min-height: 350px;
+  }
+}
+
+
+
+/* UC-40: Responsive layout */
+
+* {
+  box-sizing: border-box;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  margin: 0;
+  min-width: 320px;
+}
+
+img,
+video,
+iframe {
+  max-width: 100%;
+}
+
+button,
+input,
+select,
+textarea {
+  max-width: 100%;
+  font: inherit;
+}
+
+button {
+  touch-action: manipulation;
+}
+
+.page-container,
+.page-content,
+.course-details,
+.material-details,
+.material-reading,
+.material-version-section {
+  width: 100%;
+  min-width: 0;
+}
+
+.page-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  min-height: 180px;
+  padding: 24px;
+  text-align: center;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+
+.page-state h2 {
+  margin: 0;
+  font-size: 1.2rem;
+}
+
+.page-state p {
+  margin: 0;
+  color: var(--muted);
+}
+
+.page-state-error {
+  border-color: var(--error);
+}
+
+.page-state button {
+  padding: 10px 16px;
+  color: #fff;
+  background: var(--primary);
+  border: 0;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.page-state-spinner {
+  width: 32px;
+  height: 32px;
+  border: 3px solid var(--line);
+  border-top-color: var(--primary);
+  border-radius: 50%;
+  animation: page-state-spin 0.8s linear infinite;
+}
+
+@keyframes page-state-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* Tablet and mobile */
+@media (max-width: 768px) {
+  .navbar {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 12px;
+    padding: 14px 16px;
+  }
+
+  .nav-links {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    width: 100%;
+  }
+
+  .nav-links a,
+  .nav-links button {
+    min-height: 40px;
+  }
+
+  .course-card,
+  .material-card,
+  .material-details,
+  .material-version-section,
+  .material-reading {
+    padding: 16px;
+  }
+
+  .material-form {
+    padding: 16px;
+  }
+
+  .material-pdf-viewer {
+    width: 100%;
+    height: 65vh;
+    min-height: 320px;
+  }
+
+  .version-list li {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  table {
+    display: block;
+    width: 100%;
+    overflow-x: auto;
+  }
+}
+
+/* Small phones */
+@media (max-width: 480px) {
+  h1 {
+    font-size: 1.6rem;
+  }
+
+  h2 {
+    font-size: 1.25rem;
+  }
+
+  .nav-links {
+    font-size: 0.9rem;
+  }
+
+  .material-reading-header {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .read-button {
+    width: 100%;
+    min-height: 44px;
+  }
+
+  .material-pdf-viewer {
+    height: 55vh;
+    min-height: 280px;
+  }
+
+  .material-form-actions {
+    flex-direction: column;
+  }
+
+  .material-form-actions button {
+    width: 100%;
+  }
+}
