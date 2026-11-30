@@ -1036,6 +1036,149 @@ class CoursewareApiIntegrationTest {
     }
 
     @Test
+    @DisplayName("UC-46: Cross-teacher ownership is enforced on modules, lessons and materials (IDOR)")
+    void testCrossTeacherOwnershipIdorProtection() throws Exception {
+        String teacher1Token = getTestToken("teacher1", "TEACHER", "teacher1@tu-sofia.bg", "usr-teacher-1");
+        String teacher2Token = getTestToken("teacher2", "TEACHER", "teacher2@tu-sofia.bg", "usr-teacher-2");
+
+        // Teacher 1 builds a full course hierarchy.
+        String code = "UC46-" + UUID.randomUUID().toString().substring(0, 8);
+        CourseCreateRequest courseReq = CourseCreateRequest.builder()
+                .code(code)
+                .title("Ownership IDOR Testing")
+                .discipline("CS")
+                .semester("2026W")
+                .build();
+
+        String courseJson = mockMvc.perform(post("/api/v1/courses")
+                        .header("Authorization", "Bearer " + teacher1Token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(courseReq)))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        UUID courseId = objectMapper.readValue(courseJson, CourseResponse.class).getId();
+
+        ModuleCreateRequest modReq = ModuleCreateRequest.builder().title("Module Ownership").orderIndex(1).build();
+        String modJson = mockMvc.perform(post("/api/v1/courses/" + courseId + "/modules")
+                        .header("Authorization", "Bearer " + teacher1Token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(modReq)))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        UUID moduleId = objectMapper.readValue(modJson, ModuleResponse.class).getId();
+
+        LessonCreateRequest lessonReq = LessonCreateRequest.builder().title("Lesson Ownership").orderIndex(1).build();
+        String lessonJson = mockMvc.perform(post("/api/v1/modules/" + moduleId + "/lessons")
+                        .header("Authorization", "Bearer " + teacher1Token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(lessonReq)))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        UUID lessonId = objectMapper.readValue(lessonJson, LessonResponse.class).getId();
+
+        MaterialCreateRequest materialReq = MaterialCreateRequest.builder()
+                .type(MaterialType.NOTES)
+                .title("Ownership IDOR Material")
+                .fileUrl("https://storage.unicloud.tu-sofia.bg/files/ownership-notes.pdf")
+                .fileName("ownership-notes.pdf")
+                .mimeType("application/pdf")
+                .hidden(false)
+                .build();
+
+        String materialJson = mockMvc.perform(post("/api/v1/lessons/" + lessonId + "/materials")
+                        .header("Authorization", "Bearer " + teacher1Token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(materialReq)))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        UUID materialId = objectMapper.readValue(materialJson, MaterialResponse.class).getId();
+
+        // Teacher 2 (not the owner) must be rejected at every mutation point in the hierarchy.
+        ModuleUpdateRequest modUpdate = ModuleUpdateRequest.builder().title("Hijacked module").orderIndex(2).build();
+        mockMvc.perform(put("/api/v1/modules/" + moduleId)
+                        .header("Authorization", "Bearer " + teacher2Token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(modUpdate)))
+                .andExpect(status().isForbidden());
+
+        LessonCreateRequest hijackLesson = LessonCreateRequest.builder().title("Hijacked lesson").orderIndex(2).build();
+        mockMvc.perform(post("/api/v1/modules/" + moduleId + "/lessons")
+                        .header("Authorization", "Bearer " + teacher2Token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(hijackLesson)))
+                .andExpect(status().isForbidden());
+
+        LessonUpdateRequest lessonUpdate = LessonUpdateRequest.builder().title("Hijacked lesson title").orderIndex(2).build();
+        mockMvc.perform(put("/api/v1/lessons/" + lessonId)
+                        .header("Authorization", "Bearer " + teacher2Token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(lessonUpdate)))
+                .andExpect(status().isForbidden());
+
+        MaterialCreateRequest hijackMaterial = MaterialCreateRequest.builder()
+                .type(MaterialType.NOTES)
+                .title("Hijacked material")
+                .fileUrl("https://storage.unicloud.tu-sofia.bg/files/hijack.pdf")
+                .fileName("hijack.pdf")
+                .mimeType("application/pdf")
+                .build();
+        mockMvc.perform(post("/api/v1/lessons/" + lessonId + "/materials")
+                        .header("Authorization", "Bearer " + teacher2Token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(hijackMaterial)))
+                .andExpect(status().isForbidden());
+
+        MaterialUpdateRequest hijackMaterialUpdate = MaterialUpdateRequest.builder().title("Hijacked material title").build();
+        mockMvc.perform(patch("/api/v1/materials/" + materialId)
+                        .header("Authorization", "Bearer " + teacher2Token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(hijackMaterialUpdate)))
+                .andExpect(status().isForbidden());
+
+        MaterialVersionCreateRequest versionReq = MaterialVersionCreateRequest.builder()
+                .fileUrl("https://storage.unicloud.tu-sofia.bg/files/hijack-v2.pdf")
+                .fileName("hijack-v2.pdf")
+                .mimeType("application/pdf")
+                .fileSizeBytes(1024L)
+                .build();
+        mockMvc.perform(post("/api/v1/materials/" + materialId + "/versions")
+                        .header("Authorization", "Bearer " + teacher2Token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(versionReq)))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(delete("/api/v1/lessons/" + lessonId)
+                        .header("Authorization", "Bearer " + teacher2Token))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(delete("/api/v1/modules/" + moduleId)
+                        .header("Authorization", "Bearer " + teacher2Token))
+                .andExpect(status().isForbidden());
+
+        // Sanity check: nothing was actually changed by the rejected attempts above.
+        mockMvc.perform(get("/api/v1/materials/" + materialId))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.title").value("Ownership IDOR Material"));
+
+        // Teacher 1 (the real owner) can still do all of the above - the checks above are about
+        // ownership specifically, not a broken endpoint.
+        mockMvc.perform(put("/api/v1/modules/" + moduleId)
+                        .header("Authorization", "Bearer " + teacher1Token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(modUpdate)))
+                .andExpect(status().isOk());
+
+        MaterialUpdateRequest legitimateMaterialUpdate = MaterialUpdateRequest.builder()
+                .title("Updated by rightful owner").build();
+        mockMvc.perform(patch("/api/v1/materials/" + materialId)
+                        .header("Authorization", "Bearer " + teacher1Token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(legitimateMaterialUpdate)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.title").value("Updated by rightful owner"));
+    }
+
+    @Test
     @DisplayName("UC-13: Safe upload controls reject executables (415) and oversized files (413)")
     void testFileSecurityPolicyRejections() throws Exception {
         String teacherToken = getTestToken("teacher1", "TEACHER", "teacher1@tu-sofia.bg", "usr-teacher-1");
