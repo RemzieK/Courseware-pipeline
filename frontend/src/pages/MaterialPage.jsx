@@ -4,7 +4,6 @@ import { Link, useParams } from "react-router-dom";
 import api from "../services/api";
 import { useAuth } from "../context/AuthContext";
 import MaterialReadStatus from "../components/materials/MaterialReadStatus";
-import PageState from "../components/common/PageState";
 
 const MAX_FILE_SIZE = 50 * 1024 * 1024;
 
@@ -19,12 +18,54 @@ const ALLOWED_EXTENSIONS = [
   "jpeg",
 ];
 
+function getMaterialStatus(material) {
+  const value =
+    material?.processingStatus ??
+    material?.publicationStatus ??
+    material?.lifecycleStatus ??
+    material?.status;
+
+  return value ? String(value).toUpperCase() : null;
+}
+
+function getStatusLabel(status) {
+  const labels = {
+    UPLOADED: "Качен",
+    PROCESSING: "Обработва се",
+    PUBLISHED: "Публикуван",
+    REJECTED: "Отхвърлен",
+  };
+
+  return labels[status] || status || "Няма информация";
+}
+
+function getStatusClass(status) {
+  const classes = {
+    UPLOADED: "status-uploaded",
+    PROCESSING: "status-processing",
+    PUBLISHED: "status-published",
+    REJECTED: "status-rejected",
+  };
+
+  return classes[status] || "status-unknown";
+}
+
+function getRejectionMessage(material) {
+  return (
+    material?.rejectionReason ||
+    material?.processingError ||
+    material?.rejectionMessage ||
+    material?.errorMessage ||
+    ""
+  );
+}
+
 function MaterialPage() {
   const { materialId } = useParams();
   const { user } = useAuth();
 
-  const canManageMaterial =
-    user?.role === "TEACHER" || user?.role === "ADMIN";
+  const role = String(user?.role || "").toUpperCase();
+  const canManageMaterial = role === "TEACHER" || role === "ADMIN";
 
   const [material, setMaterial] = useState(null);
   const [versions, setVersions] = useState([]);
@@ -51,7 +92,12 @@ function MaterialPage() {
     const data = materialResponse.data;
 
     setMaterial(data);
-    setVersions(versionsResponse.data ?? []);
+    setVersions(
+      Array.isArray(versionsResponse.data)
+        ? versionsResponse.data
+        : versionsResponse.data?.content || []
+    );
+
     setTitle(data.title ?? "");
     setDescription(data.description ?? "");
     setTags((data.tags ?? []).join(", "));
@@ -61,6 +107,7 @@ function MaterialPage() {
 
   useEffect(() => {
     const controller = new AbortController();
+    let active = true;
 
     async function load() {
       try {
@@ -69,22 +116,47 @@ function MaterialPage() {
 
         await loadMaterial(controller.signal);
       } catch (err) {
-        if (err.code !== "ERR_CANCELED") {
+        if (err.code !== "ERR_CANCELED" && active) {
           setError(
             err.response?.data?.message ||
               "Материалът не може да бъде зареден."
           );
         }
       } finally {
-        if (!controller.signal.aborted) {
+        if (active) {
           setLoading(false);
+        }
+      }
+    }
+
+    async function refreshStatus() {
+      try {
+        const response = await api.get(`/materials/${materialId}`, {
+          signal: controller.signal,
+        });
+
+        if (active) {
+          setMaterial((current) => ({
+            ...current,
+            ...response.data,
+          }));
+        }
+      } catch (err) {
+        if (err.code !== "ERR_CANCELED") {
+          // Не прекъсваме страницата при временна грешка при polling.
         }
       }
     }
 
     load();
 
-    return () => controller.abort();
+    const intervalId = window.setInterval(refreshStatus, 5000);
+
+    return () => {
+      active = false;
+      window.clearInterval(intervalId);
+      controller.abort();
+    };
   }, [materialId]);
 
   async function handleUpdate(event) {
@@ -174,7 +246,6 @@ function MaterialPage() {
       );
 
       setNewVersionFile(null);
-
       await loadMaterial();
 
       setSuccess("Новата версия е качена успешно.");
@@ -208,23 +279,17 @@ function MaterialPage() {
     );
   }
 
-  if (loading) {
-  return <PageState type="loading" />;
-}
-
-  if (error) {
+  if (!material) {
     return (
-      <PageState
-        type="error"
-        message="Не успяхме да заредим материала."
-        onRetry={loadMaterial}
-      />
+      <section className="page">
+        <p>Няма данни за материала.</p>
+        <Link to="/catalog">Към каталога</Link>
+      </section>
     );
   }
 
-  if (!material) {
-    return <PageState type="empty" />;
-  }
+  const processingStatus = getMaterialStatus(material);
+  const rejectionMessage = getRejectionMessage(material);
 
   return (
     <section className="page">
@@ -237,9 +302,34 @@ function MaterialPage() {
 
         {material.description && <p>{material.description}</p>}
 
-        <p>
-          Код на курса: {material.courseCode || "Не е посочен"}
-        </p>
+        <div className="material-processing-status">
+          <strong>Статус на обработката:</strong>
+
+          <span
+            className={`material-status-badge ${getStatusClass(processingStatus)}`}
+          >
+            {getStatusLabel(processingStatus)}
+          </span>
+        </div>
+
+        {processingStatus === "REJECTED" && rejectionMessage && (
+          <div className="material-rejection-message" role="alert">
+            <strong>Причина за отхвърляне:</strong>
+            <p>{rejectionMessage}</p>
+          </div>
+        )}
+
+        {processingStatus === "PROCESSING" && (
+          <p className="material-processing-message" role="status">
+            Материалът се обработва. Статусът се проверява автоматично.
+          </p>
+        )}
+
+        {material.courseCode && (
+          <p>
+            Код на курса: {material.courseCode}
+          </p>
+        )}
 
         {material.tags?.length > 0 && (
           <p>Теми: {material.tags.join(", ")}</p>
@@ -274,7 +364,7 @@ function MaterialPage() {
         </p>
 
         <p className="muted">
-          Статус: {material.hidden ? "Скрит" : "Видим"}
+          Видимост: {material.hidden ? "Скрит" : "Видим"}
         </p>
 
         {canManageMaterial && (
@@ -358,9 +448,7 @@ function MaterialPage() {
                 </label>
 
                 <button type="submit" disabled={saving}>
-                  {saving
-                    ? "Запазване..."
-                    : "Запази промените"}
+                  {saving ? "Запазване..." : "Запази промените"}
                 </button>
               </form>
             )}
@@ -401,9 +489,7 @@ function MaterialPage() {
             </label>
 
             <button type="submit" disabled={saving}>
-              {saving
-                ? "Качване..."
-                : "Качи нова версия"}
+              {saving ? "Качване..." : "Качи нова версия"}
             </button>
           </form>
         </div>
