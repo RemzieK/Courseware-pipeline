@@ -11,6 +11,72 @@ function getCourses(responseData) {
   return [];
 }
 
+function formatFileSize(bytes) {
+  const size = Number(bytes);
+
+  if (!Number.isFinite(size) || size <= 0) return "Неизвестен";
+
+  if (size < 1024) return `${size} B`;
+  if (size < 1024 * 1024) return `${(size / 1024).toFixed(1)} KB`;
+
+  return `${(size / (1024 * 1024)).toFixed(2)} MB`;
+}
+
+function formatDuration(seconds) {
+  const duration = Number(seconds);
+
+  if (!Number.isFinite(duration) || duration <= 0) {
+    return "Неизвестна";
+  }
+
+  const minutes = Math.floor(duration / 60);
+  const remainingSeconds = duration % 60;
+
+  return `${minutes}:${String(remainingSeconds).padStart(2, "0")} мин.`;
+}
+
+function getYouTubeEmbedUrl(url) {
+  try {
+    const parsed = new URL(url);
+    const host = parsed.hostname.replace(/^www\./, "");
+
+    if (host === "youtu.be") {
+      const id = parsed.pathname.slice(1);
+      return id ? `https://www.youtube.com/embed/${id}` : null;
+    }
+
+    if (
+      host === "youtube.com" ||
+      host === "m.youtube.com" ||
+      host === "youtube-nocookie.com"
+    ) {
+      if (parsed.pathname === "/watch") {
+        const id = parsed.searchParams.get("v");
+        return id ? `https://www.youtube.com/embed/${id}` : null;
+      }
+
+      if (parsed.pathname.startsWith("/embed/")) {
+        return url;
+      }
+    }
+  } catch {
+    return null;
+  }
+
+  return null;
+}
+
+function isSafeMediaUrl(url) {
+  if (!url || typeof url !== "string") return false;
+
+  try {
+    const parsed = new URL(url, window.location.origin);
+    return parsed.protocol === "https:" || parsed.protocol === "http:";
+  } catch {
+    return false;
+  }
+}
+
 export default function MaterialReadStatus({ material, versions = [] }) {
   const { user } = useAuth();
   const location = useLocation();
@@ -42,9 +108,22 @@ export default function MaterialReadStatus({ material, versions = [] }) {
     fileName.toLowerCase().endsWith(".pdf") ||
     material?.fileUrl?.toLowerCase().split("?")[0].endsWith(".pdf");
 
-  const fileUrl = material?.id
+  const versionFileUrl =
+    currentVersionInfo?.fileUrl || material?.fileUrl || "";
+
+  const fallbackFileUrl = material?.id
     ? `/api/v1/materials/${material.id}/file?version=${currentVersion}`
     : "";
+
+  const fileUrl = isSafeMediaUrl(versionFileUrl)
+    ? versionFileUrl
+    : fallbackFileUrl;
+
+  const videoUrl = material?.videoUrl || "";
+  const safeVideoUrl = isSafeMediaUrl(videoUrl) ? videoUrl : "";
+  const youtubeEmbedUrl = safeVideoUrl
+    ? getYouTubeEmbedUrl(safeVideoUrl)
+    : null;
 
   // При директно отваряне на URL намираме курса по courseCode.
   useEffect(() => {
@@ -109,10 +188,8 @@ export default function MaterialReadStatus({ material, versions = [] }) {
       );
 
       setReadMark(mark || null);
-    } catch (requestError) {
-      setError(
-        "Не успяхме да заредим статуса на прочитане."
-      );
+    } catch {
+      setError("Не успяхме да заредим статуса на прочитане.");
     } finally {
       setLoading(false);
     }
@@ -182,9 +259,7 @@ export default function MaterialReadStatus({ material, versions = [] }) {
                 </button>
 
                 {isRead && (
-                  <span className="read-status">
-                    Прочетено
-                  </span>
+                  <span className="read-status">Прочетено</span>
                 )}
 
                 {hasNewVersion && (
@@ -210,29 +285,66 @@ export default function MaterialReadStatus({ material, versions = [] }) {
         </p>
       )}
 
-      {isVideo && material.videoUrl && (
-        <div className="material-video">
+      {isVideo && safeVideoUrl && (
+        <div className="material-video-player">
+          {youtubeEmbedUrl ? (
+            <iframe
+              className="material-video-frame"
+              src={youtubeEmbedUrl}
+              title={`Видео: ${material.title || "Лекция"}`}
+              allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+              allowFullScreen
+            />
+          ) : (
+            <video
+              className="material-video-element"
+              controls
+              playsInline
+              preload="metadata"
+            >
+              <source src={safeVideoUrl} />
+              Браузърът не поддържа възпроизвеждане на това видео.
+            </video>
+          )}
+
           <a
-            href={material.videoUrl}
+            href={safeVideoUrl}
             target="_blank"
             rel="noopener noreferrer"
+            className="material-file-link"
           >
-            Отвори видео материала
+            Отвори видеото в нов раздел
           </a>
         </div>
       )}
 
-      {!isVideo && isPdf && (
+      {isVideo && !safeVideoUrl && (
+        <p role="alert">
+          Няма валиден адрес за видео материала.
+        </p>
+      )}
+
+      {!isVideo && isPdf && fileUrl && (
         <div className="material-pdf">
           <iframe
             className="material-pdf-viewer"
             src={fileUrl}
-            title={`Преглед: ${material.title}`}
+            title={`Преглед: ${material.title || "PDF документ"}`}
+            loading="lazy"
           />
+
+          <a
+            href={fileUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="material-file-link"
+          >
+            Отвори PDF в нов раздел
+          </a>
         </div>
       )}
 
-      {!isVideo && !isPdf && material.fileUrl && (
+      {!isVideo && !isPdf && versionFileUrl && (
         <div className="material-file-link">
           <a
             href={fileUrl}
@@ -244,8 +356,69 @@ export default function MaterialReadStatus({ material, versions = [] }) {
         </div>
       )}
 
-      {!isVideo && !material.fileUrl && (
+      {!isVideo && !material?.fileUrl && !versionFileUrl && (
         <p>За този материал няма прикачен файл.</p>
+      )}
+
+      {currentVersionInfo && (
+        <section className="material-metadata">
+          <h3>Информация за файла</h3>
+
+          <dl>
+            {fileName && (
+              <>
+                <dt>Име на файла</dt>
+                <dd>{fileName}</dd>
+              </>
+            )}
+
+            {mimeType && (
+              <>
+                <dt>MIME тип</dt>
+                <dd>{mimeType}</dd>
+              </>
+            )}
+
+            {currentVersionInfo.fileSizeBytes != null && (
+              <>
+                <dt>Размер</dt>
+                <dd>{formatFileSize(currentVersionInfo.fileSizeBytes)}</dd>
+              </>
+            )}
+
+            {currentVersionInfo.pageCount != null && (
+              <>
+                <dt>Страници</dt>
+                <dd>{currentVersionInfo.pageCount}</dd>
+              </>
+            )}
+
+            {currentVersionInfo.durationSeconds != null && (
+              <>
+                <dt>Продължителност</dt>
+                <dd>{formatDuration(currentVersionInfo.durationSeconds)}</dd>
+              </>
+            )}
+
+            {currentVersionInfo.fileHash && (
+              <>
+                <dt>SHA-256</dt>
+                <dd className="material-file-hash">
+                  {currentVersionInfo.fileHash}
+                </dd>
+              </>
+            )}
+
+            {currentVersionInfo.uploadedAt && (
+              <>
+                <dt>Качен на</dt>
+                <dd>
+                  {new Date(currentVersionInfo.uploadedAt).toLocaleString("bg-BG")}
+                </dd>
+              </>
+            )}
+          </dl>
+        </section>
       )}
     </section>
   );
