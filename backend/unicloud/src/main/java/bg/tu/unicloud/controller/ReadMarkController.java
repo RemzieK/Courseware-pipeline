@@ -1,6 +1,7 @@
 package bg.tu.unicloud.controller;
 
 import bg.tu.unicloud.dto.CourseProgressResponse;
+import bg.tu.unicloud.dto.CourseReadSummaryResponse;
 import bg.tu.unicloud.dto.ReadMarkResponse;
 import bg.tu.unicloud.service.ReadMarkService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -41,6 +42,15 @@ public class ReadMarkController {
     @Operation(summary = "Преглед на напредъка на студента по конкретен курс")
     public ResponseEntity<CourseProgressResponse> getCourseProgress(@PathVariable UUID courseId) {
         CourseProgressResponse response = readMarkService.getProgress(courseId);
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore().cachePrivate())
+                .body(response);
+    }
+
+    @GetMapping("/api/v1/courses/{courseId}/progress/summary")
+    @Operation(summary = "Обобщени прочитания по материали (само DEAN, без данни за студенти)")
+    public ResponseEntity<CourseReadSummaryResponse> getCourseReadSummary(@PathVariable UUID courseId) {
+        CourseReadSummaryResponse response = readMarkService.getCourseReadSummary(courseId);
         return ResponseEntity.ok()
                 .cacheControl(CacheControl.noStore().cachePrivate())
                 .body(response);

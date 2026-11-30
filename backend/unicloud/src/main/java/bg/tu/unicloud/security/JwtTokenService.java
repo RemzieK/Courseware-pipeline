@@ -41,7 +41,7 @@ public class JwtTokenService {
     /**
      * Creates a signed JWT token with the standard claims.
      */
-    public String createToken(String sub, String email, String name, String role, List<Long> courses, long durationSeconds) {
+    public String createToken(String sub, String role, List<Long> courses, long durationSeconds) {
         try {
             Date now = new Date();
             Date expiry = new Date(now.getTime() + (durationSeconds * 1000));
@@ -50,8 +50,6 @@ public class JwtTokenService {
                     .issuer(issuer)
                     .audience(audience)
                     .subject(sub)
-                    .claim("email", email)
-                    .claim("name", name)
                     .claim("role", role)
                     .claim("courses", courses != null ? courses : List.of())
                     .issueTime(now)

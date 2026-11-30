@@ -63,6 +63,7 @@
 | `GET /search?q=&discipline=&teacher=&topic=&page=&size=` | всички | търсене (SE 1) |
 | `PUT /materials/{materialId}/read` · `DELETE /materials/{materialId}/read` | студент | отметка „прочетено“ / премахване (SE 3) |
 | `GET /courses/{courseId}/progress` | студент | собствените отметки за курса (SE 3) |
+| `GET /courses/{courseId}/progress/summary` | DEAN | брой студенти, прочели всеки материал; без имена и чужди отметки |
 | `GET /oauth2/authorization/unicloud` | всички | вход през SSO OIDC портала на Екип 1 (Authorization Code + PKCE S256) |
 | `POST /api/v1/auth/token` | тестове / интеграции | тестов bearer token за локални и CI интеграционни тестове |
 | `GET /actuator/health` · `GET /actuator/health/liveness` · `GET /actuator/health/readiness` | Nginx, мониторинг | liveness / readiness (без `/api/v1`) |
