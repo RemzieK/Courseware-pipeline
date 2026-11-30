@@ -26,3 +26,9 @@ Nginx и Cloudflare конфигурацията задължително вкл
 * `X-XSS-Protection: 1; mode=block` (допълнителна XSS защита).
 * `Strict-Transport-Security (HSTS): max-age=31536000; includeSubDomains` (налага използването на HTTPS).
 * `Content-Security-Policy (CSP): default-src 'self'` (ограничава откъде могат да се зареждат скриптове и ресурси).
+---
+
+## 4. Партньорски тайни и подписи (UC-63)
+- **Само в secrets:** Всички тайни, споделени ключове и служебни токени се съхраняват единствено в secrets / променливи на средата (GitHub Actions secrets или конфигурация на средата) и никога не се записват в Git хранилището, код, документация или общи чатове. Автоматичното сканиране с Gitleaks в .github/workflows/security-ci.yml проверява за изтекли тайни.
+- **Екип 4 (HMAC подпис и обмен на тайна):** Обменът на HMAC тайната (поне 32 случайни байта, напр. чрез openssl rand -hex 32) се извършва по защитен канал (лично или с еднократна връзка). Webhook заявките към Екип 4 носят хедърите X-UniCloud-Event-Id, X-UniCloud-Timestamp и X-UniCloud-Signature (sha256= + hex HMAC-SHA256 върху <timestamp>.<сурово тяло>), като при ротация на тайната за кратко се приемат старата и новата.
+- **Екип 3 (служебен токен):** Достъпът на Екип 3 използва токен за услуга с роля SERVICE и е ограничен само до договорените интеграционни маршрути за задания (GET /api/v1/integrations/assignments) и файловете на условия (ASSIGNMENT и скритите тестови материали ASSIGNMENT_TESTS по API_CONTRACTS.md).
