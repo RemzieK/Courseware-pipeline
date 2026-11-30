@@ -1,24 +1,109 @@
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import api from "../services/api";
 import MaterialCreateForm from "../components/materials/MaterialCreateForm";
 import { useAuth } from "../context/AuthContext";
 
+function getMaterialStatus(material) {
+  const value =
+    material?.processingStatus ??
+    material?.publicationStatus ??
+    material?.lifecycleStatus ??
+    material?.status;
+
+  return value ? String(value).toUpperCase() : null;
+}
+
+function getStatusLabel(status) {
+  const labels = {
+    UPLOADED: "Качен",
+    PROCESSING: "Обработва се",
+    PUBLISHED: "Публикуван",
+    REJECTED: "Отхвърлен",
+  };
+
+  return labels[status] || status || "Няма информация";
+}
+
+function getStatusClass(status) {
+  const classes = {
+    UPLOADED: "status-uploaded",
+    PROCESSING: "status-processing",
+    PUBLISHED: "status-published",
+    REJECTED: "status-rejected",
+  };
+
+  return classes[status] || "status-unknown";
+}
+
+function getRejectionMessage(material) {
+  return (
+    material?.rejectionReason ||
+    material?.processingError ||
+    material?.rejectionMessage ||
+    material?.errorMessage ||
+    ""
+  );
+}
+
+async function loadLessonMaterials(modules, signal) {
+  return Promise.all(
+    (modules || []).map(async (module) => {
+      const lessons = await Promise.all(
+        (module.lessons || []).map(async (lesson) => {
+          try {
+            const response = await api.get(
+              `/lessons/${lesson.id}/materials`,
+              { signal }
+            );
+
+            return {
+              ...lesson,
+              materials: Array.isArray(response.data)
+                ? response.data
+                : response.data?.content || [],
+              materialsLoadError: false,
+            };
+          } catch (error) {
+            if (error.code === "ERR_CANCELED") {
+              throw error;
+            }
+
+            return {
+              ...lesson,
+              materials: lesson.materials || [],
+              materialsLoadError: true,
+            };
+          }
+        })
+      );
+
+      return {
+        ...module,
+        lessons,
+      };
+    })
+  );
+}
+
 function CourseDetailsPage() {
   const { courseId } = useParams();
   const { user } = useAuth();
 
-  const canManageMaterials =
-    user?.role === "TEACHER" || user?.role === "ADMIN";
+  const role = String(user?.role || "").toUpperCase();
+  const canManageMaterials = role === "TEACHER" || role === "ADMIN";
 
   const [course, setCourse] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [activeLessonId, setActiveLessonId] = useState(null);
 
+  const pollingRef = useRef(false);
+
   useEffect(() => {
     const controller = new AbortController();
+    let active = true;
 
     async function loadCourse() {
       try {
@@ -30,63 +115,70 @@ function CourseDetailsPage() {
         });
 
         const courseData = response.data;
-
-        const modulesWithMaterials = await Promise.all(
-          (courseData.modules ?? []).map(async (module) => {
-            const lessonsWithMaterials = await Promise.all(
-              (module.lessons ?? []).map(async (lesson) => {
-                try {
-                  const materialsResponse = await api.get(
-                    `/lessons/${lesson.id}/materials`,
-                    { signal: controller.signal }
-                  );
-
-                  return {
-                    ...lesson,
-                    materials: materialsResponse.data ?? [],
-                  };
-                } catch (err) {
-                  if (err.code === "ERR_CANCELED") {
-                    throw err;
-                  }
-
-                  return {
-                    ...lesson,
-                    materials: [],
-                    materialsLoadError: true,
-                  };
-                }
-              })
-            );
-
-            return {
-              ...module,
-              lessons: lessonsWithMaterials,
-            };
-          })
+        const modules = await loadLessonMaterials(
+          courseData.modules || [],
+          controller.signal
         );
 
-        setCourse({
-          ...courseData,
-          modules: modulesWithMaterials,
-        });
+        if (active) {
+          setCourse({
+            ...courseData,
+            modules,
+          });
+        }
       } catch (err) {
-        if (err.code !== "ERR_CANCELED") {
+        if (err.code !== "ERR_CANCELED" && active) {
           setError(
             err.response?.data?.message ||
               "Данните за курса не могат да бъдат заредени."
           );
         }
       } finally {
-        if (!controller.signal.aborted) {
+        if (active) {
           setLoading(false);
         }
       }
     }
 
+    async function refreshMaterials() {
+      if (pollingRef.current || !active) return;
+
+      pollingRef.current = true;
+
+      try {
+        const currentCourse = await api.get(`/courses/${courseId}`, {
+          signal: controller.signal,
+        });
+
+        const modules = await loadLessonMaterials(
+          currentCourse.data.modules || [],
+          controller.signal
+        );
+
+        if (active) {
+          setCourse((current) => ({
+            ...(current || currentCourse.data),
+            modules,
+          }));
+        }
+      } catch (err) {
+        if (err.code !== "ERR_CANCELED") {
+          // При временна грешка запазваме последните заредени данни.
+        }
+      } finally {
+        pollingRef.current = false;
+      }
+    }
+
     loadCourse();
 
-    return () => controller.abort();
+    const intervalId = window.setInterval(refreshMaterials, 5000);
+
+    return () => {
+      active = false;
+      window.clearInterval(intervalId);
+      controller.abort();
+    };
   }, [courseId]);
 
   function handleMaterialCreated(lessonId, material) {
@@ -98,7 +190,7 @@ function CourseDetailsPage() {
           lesson.id === lessonId
             ? {
                 ...lesson,
-                materials: [...(lesson.materials ?? []), material],
+                materials: [...(lesson.materials || []), material],
               }
             : lesson
         ),
@@ -168,69 +260,113 @@ function CourseDetailsPage() {
               {module.description && <p>{module.description}</p>}
 
               {module.lessons?.length ? (
-                module.lessons.map((lesson) => (
-                  <div className="lesson-item" key={lesson.id}>
-                    <h4>{lesson.title}</h4>
+                module.lessons.map((lesson) => {
+                  const materials = lesson.materials || [];
 
-                    {lesson.description && <p>{lesson.description}</p>}
+                  const visibleMaterials = canManageMaterials
+                    ? materials
+                    : materials.filter((material) => {
+                        const status = getMaterialStatus(material);
 
-                    {lesson.materialsLoadError ? (
-                      <p role="alert">
-                        Материалите за това занятие не могат да бъдат заредени.
-                      </p>
-                    ) : lesson.materials?.length ? (
-                      <ul className="material-list">
-                        {lesson.materials.map((material) => (
-                          <li key={material.id}>
-                            <Link
-                              to={`/materials/${material.id}`}
-                              state={{ courseId: course.id }}
-                            >
-                              {material.title}
-                            </Link>
-                            <span className="muted">
-                              {" "}— {material.type}
-                            </span>
-                          </li>
-                        ))}
-                      </ul>
-                    ) : (
-                      <p className="muted">
-                        Няма добавени материали.
-                      </p>
-                    )}
+                        // Материали без статус са legacy материали.
+                        // При наличие на lifecycle статус се показват
+                        // на студентите само PUBLISHED.
+                        return !status || status === "PUBLISHED";
+                      });
 
-                    {canManageMaterials && (
-                      <>
-                        <button
-                          type="button"
-                          className="secondary-button"
-                          onClick={() =>
-                            setActiveLessonId(
-                              activeLessonId === lesson.id
-                                ? null
-                                : lesson.id
-                            )
-                          }
-                        >
-                          {activeLessonId === lesson.id
-                            ? "Затвори формата"
-                            : "Добави материал"}
-                        </button>
+                  return (
+                    <div className="lesson-item" key={lesson.id}>
+                      <h4>{lesson.title}</h4>
 
-                        {activeLessonId === lesson.id && (
-                          <MaterialCreateForm
-                            lessonId={lesson.id}
-                            onCreated={(material) =>
-                              handleMaterialCreated(lesson.id, material)
+                      {lesson.description && <p>{lesson.description}</p>}
+
+                      {lesson.materialsLoadError && (
+                        <p role="alert">
+                          Материалите за това занятие не могат да бъдат заредени.
+                        </p>
+                      )}
+
+                      {visibleMaterials.length > 0 ? (
+                        <ul className="material-list">
+                          {visibleMaterials.map((material) => {
+                            const status = getMaterialStatus(material);
+                            const rejectionMessage =
+                              getRejectionMessage(material);
+
+                            return (
+                              <li key={material.id}>
+                                <div className="course-material-row">
+                                  <Link
+                                    to={`/materials/${material.id}`}
+                                    state={{ courseId: course.id }}
+                                  >
+                                    {material.title}
+                                  </Link>
+
+                                  <span className="muted">
+                                    {" "}— {material.type}
+                                  </span>
+
+                                  {canManageMaterials && (
+                                    <span
+                                      className={`material-status-badge ${getStatusClass(status)}`}
+                                    >
+                                      {getStatusLabel(status)}
+                                    </span>
+                                  )}
+                                </div>
+
+                                {canManageMaterials &&
+                                  status === "REJECTED" &&
+                                  rejectionMessage && (
+                                    <p className="material-rejection-message">
+                                      Причина: {rejectionMessage}
+                                    </p>
+                                  )}
+                              </li>
+                            );
+                          })}
+                        </ul>
+                      ) : (
+                        <p className="muted">
+                          {canManageMaterials
+                            ? "Няма добавени материали."
+                            : "Няма публикувани материали."}
+                        </p>
+                      )}
+
+                      {canManageMaterials && (
+                        <>
+                          <button
+                            type="button"
+                            className="secondary-button"
+                            onClick={() =>
+                              setActiveLessonId(
+                                activeLessonId === lesson.id
+                                  ? null
+                                  : lesson.id
+                              )
                             }
-                            onCancel={() => setActiveLessonId(null)}
-                          />
-                        )}
-                      </>
-                    )}
-                  </div>
-                ))
+                          >
+                            {activeLessonId === lesson.id
+                              ? "Затвори формата"
+                              : "Добави материал"}
+                          </button>
+
+                          {activeLessonId === lesson.id && (
+                            <MaterialCreateForm
+                              lessonId={lesson.id}
+                              onCreated={(material) =>
+                                handleMaterialCreated(lesson.id, material)
+                              }
+                              onCancel={() => setActiveLessonId(null)}
+                            />
+                          )}
+                        </>
+                      )}
+                    </div>
+                  );
+                })
               ) : (
                 <p className="muted">Няма добавени занятия.</p>
               )}
