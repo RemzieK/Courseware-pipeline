@@ -12,6 +12,12 @@ import bg.tu.unicloud.security.JwtTokenService;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sun.net.httpserver.HttpServer;
+import org.apache.pdfbox.pdmodel.PDDocument;
+import org.apache.pdfbox.pdmodel.PDPage;
+import org.apache.pdfbox.pdmodel.PDPageContentStream;
+import org.apache.pdfbox.pdmodel.common.PDRectangle;
+import org.apache.pdfbox.pdmodel.font.PDType1Font;
+import org.apache.pdfbox.pdmodel.font.Standard14Fonts;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -29,6 +35,7 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
@@ -568,7 +575,7 @@ class CoursewareApiIntegrationTest {
         UUID lessonId = objectMapper.readValue(lessonJson, LessonResponse.class).getId();
 
         // 2. Upload initial material via multipart/form-data
-        byte[] v1Bytes = "%PDF-1.7 Lecture 1 test content bytes".getBytes();
+        byte[] v1Bytes = createMinimalPdfBytes("Lecture 1 test content bytes");
         MockMultipartFile v1File = new MockMultipartFile("file", "lecture1.pdf", "application/pdf", v1Bytes);
 
         String matJson = mockMvc.perform(multipart("/api/v1/lessons/" + lessonId + "/materials")
@@ -580,6 +587,7 @@ class CoursewareApiIntegrationTest {
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.currentVersion").value(1))
                 .andExpect(jsonPath("$.fileUrl").value(containsString("/api/v1/materials/")))
+                .andExpect(jsonPath("$.processingStatus").value("PUBLISHED"))
                 .andReturn().getResponse().getContentAsString();
 
         UUID materialId = objectMapper.readValue(matJson, MaterialResponse.class).getId();
@@ -599,7 +607,7 @@ class CoursewareApiIntegrationTest {
                 .andExpect(jsonPath("$.progressPercentage").value(100.0));
 
         // 4. Teacher uploads version 2 via multipart/form-data
-        byte[] v2Bytes = "%PDF-1.7 Lecture 1 updated version 2 content bytes".getBytes();
+        byte[] v2Bytes = createMinimalPdfBytes("Lecture 1 updated version 2 content bytes");
         MockMultipartFile v2File = new MockMultipartFile("file", "lecture1_v2.pdf", "application/pdf", v2Bytes);
 
         mockMvc.perform(multipart("/api/v1/materials/" + materialId + "/versions")
@@ -607,7 +615,8 @@ class CoursewareApiIntegrationTest {
                         .header("Authorization", "Bearer " + teacherToken))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.versionNumber").value(2))
-                .andExpect(jsonPath("$.fileName").value("lecture1_v2.pdf"));
+                .andExpect(jsonPath("$.fileName").value("lecture1_v2.pdf"))
+                .andExpect(jsonPath("$.pageCount").value(1));
 
         // 5. Version history shows both versions
         mockMvc.perform(get("/api/v1/materials/" + materialId + "/versions"))
@@ -643,6 +652,179 @@ class CoursewareApiIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(header().string(HttpHeaders.CONTENT_TYPE, "application/pdf"))
                 .andExpect(content().bytes(v2Bytes));
+    }
+
+    @Test
+    @DisplayName("UC-74: An uploaded PDF is processed, becomes PUBLISHED, and its extracted text is findable by search")
+    void testUc74PdfProcessingExtractsTextAndIsSearchable() throws Exception {
+        String teacherToken = getTestToken("uc74-teacher", "TEACHER", "uc74-teacher@tu-sofia.bg", "usr-uc74-teacher");
+
+        String code = "UC74-" + UUID.randomUUID().toString().substring(0, 8);
+        CourseCreateRequest courseReq = CourseCreateRequest.builder()
+                .code(code).title("UC-74 Processing").discipline("CS").semester("2026W").build();
+        String courseJson = mockMvc.perform(post("/api/v1/courses")
+                        .header("Authorization", "Bearer " + teacherToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(courseReq)))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
+        UUID courseId = objectMapper.readValue(courseJson, CourseResponse.class).getId();
+
+        ModuleCreateRequest modReq = ModuleCreateRequest.builder().title("Module UC74").orderIndex(1).build();
+        String modJson = mockMvc.perform(post("/api/v1/courses/" + courseId + "/modules")
+                        .header("Authorization", "Bearer " + teacherToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(modReq)))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
+        UUID moduleId = objectMapper.readValue(modJson, ModuleResponse.class).getId();
+
+        LessonCreateRequest lessonReq = LessonCreateRequest.builder().title("Lesson UC74").orderIndex(1).build();
+        String lessonJson = mockMvc.perform(post("/api/v1/modules/" + moduleId + "/lessons")
+                        .header("Authorization", "Bearer " + teacherToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(lessonReq)))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
+        UUID lessonId = objectMapper.readValue(lessonJson, LessonResponse.class).getId();
+
+        // PDFBox's standard Helvetica font only supports WinAnsi (Latin) glyphs, so the embedded
+        // PDF body text has to stay Latin here - Cyrillic in title/description elsewhere is a
+        // separate JSON string, unaffected by the font's encoding.
+        String uniqueKeyword = "Photosynthesoscopy" + UUID.randomUUID().toString().substring(0, 6);
+        byte[] pdfBytes = createMinimalPdfBytes("Lecture about " + uniqueKeyword + " and cloud technologies");
+        MockMultipartFile pdfFile = new MockMultipartFile("file", "photosynthesis.pdf", "application/pdf", pdfBytes);
+
+        String matJson = mockMvc.perform(multipart("/api/v1/lessons/" + lessonId + "/materials")
+                        .file(pdfFile)
+                        .param("title", "UC-74 PDF материал")
+                        .param("type", "NOTES")
+                        .header("Authorization", "Bearer " + teacherToken))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.processingStatus").value("PUBLISHED"))
+                .andReturn().getResponse().getContentAsString();
+        UUID materialId = objectMapper.readValue(matJson, MaterialResponse.class).getId();
+
+        mockMvc.perform(get("/api/v1/materials/" + materialId + "/versions"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].pageCount").value(1))
+                .andExpect(jsonPath("$[0].durationSeconds").doesNotExist());
+
+        // The acceptance criterion: search finds the material by text that only exists inside
+        // the extracted PDF body, not in its title or description.
+        mockMvc.perform(get("/api/v1/search")
+                        .param("q", uniqueKeyword)
+                        .param("page", "0")
+                        .param("size", "20"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content[*].id", hasItem(materialId.toString())));
+    }
+
+    @Test
+    @DisplayName("UC-74: A corrupt PDF is REJECTED - hidden from students and search, visible to its teacher")
+    void testUc74CorruptPdfIsRejectedAndHiddenFromStudents() throws Exception {
+        String teacherToken = getTestToken("uc74r-teacher", "TEACHER", "uc74r-teacher@tu-sofia.bg", "usr-uc74r-teacher");
+        // externalCourseOfferingId has a unique DB constraint and getTestToken() always enrolls in
+        // 101 (shared with other tests), so this test uses its own offering id + matching token.
+        long courseOfferingId = 174074L;
+        String studentToken = jwtTokenService.createToken(
+                "usr-uc74r-student", "STUDENT", List.of(courseOfferingId), 3600);
+
+        String code = "UC74R-" + UUID.randomUUID().toString().substring(0, 8);
+        CourseCreateRequest courseReq = CourseCreateRequest.builder()
+                .code(code).title("UC-74 Rejection").discipline("CS").semester("2026W")
+                .externalCourseOfferingId(courseOfferingId).build();
+        String courseJson = mockMvc.perform(post("/api/v1/courses")
+                        .header("Authorization", "Bearer " + teacherToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(courseReq)))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
+        UUID courseId = objectMapper.readValue(courseJson, CourseResponse.class).getId();
+
+        ModuleCreateRequest modReq = ModuleCreateRequest.builder().title("Module UC74R").orderIndex(1).build();
+        String modJson = mockMvc.perform(post("/api/v1/courses/" + courseId + "/modules")
+                        .header("Authorization", "Bearer " + teacherToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(modReq)))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
+        UUID moduleId = objectMapper.readValue(modJson, ModuleResponse.class).getId();
+
+        LessonCreateRequest lessonReq = LessonCreateRequest.builder().title("Lesson UC74R").orderIndex(1).build();
+        String lessonJson = mockMvc.perform(post("/api/v1/modules/" + moduleId + "/lessons")
+                        .header("Authorization", "Bearer " + teacherToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(lessonReq)))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
+        UUID lessonId = objectMapper.readValue(lessonJson, LessonResponse.class).getId();
+
+        MockMultipartFile corruptFile = new MockMultipartFile("file", "corrupt.pdf", "application/pdf", createCorruptPdfBytes());
+
+        String matJson = mockMvc.perform(multipart("/api/v1/lessons/" + lessonId + "/materials")
+                        .file(corruptFile)
+                        .param("title", "UC-74 Corrupt PDF")
+                        .param("type", "NOTES")
+                        .header("Authorization", "Bearer " + teacherToken))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.processingStatus").value("REJECTED"))
+                .andExpect(jsonPath("$.processingError").isNotEmpty())
+                .andReturn().getResponse().getContentAsString();
+        UUID materialId = objectMapper.readValue(matJson, MaterialResponse.class).getId();
+
+        // Confirm the REJECTED material is invisible to the (enrolled) student even though
+        // it isn't hidden.
+        mockMvc.perform(get("/api/v1/materials/" + materialId)
+                        .header("Authorization", "Bearer " + studentToken))
+                .andExpect(status().isNotFound());
+
+        mockMvc.perform(get("/api/v1/lessons/" + lessonId + "/materials")
+                        .header("Authorization", "Bearer " + studentToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$", hasSize(0)));
+
+        // The teacher who owns the course can still see it (for editing / re-upload).
+        mockMvc.perform(get("/api/v1/materials/" + materialId)
+                        .header("Authorization", "Bearer " + teacherToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.processingStatus").value("REJECTED"));
+    }
+
+    @Test
+    @DisplayName("UC-74: A video upload degrades gracefully to PUBLISHED when ffprobe isn't installed")
+    void testUc74VideoUploadPublishesEvenWithoutFfprobe() throws Exception {
+        String teacherToken = getTestToken("uc74v-teacher", "TEACHER", "uc74v-teacher@tu-sofia.bg", "usr-uc74v-teacher");
+
+        String code = "UC74V-" + UUID.randomUUID().toString().substring(0, 8);
+        CourseCreateRequest courseReq = CourseCreateRequest.builder()
+                .code(code).title("UC-74 Video").discipline("CS").semester("2026W").build();
+        String courseJson = mockMvc.perform(post("/api/v1/courses")
+                        .header("Authorization", "Bearer " + teacherToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(courseReq)))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
+        UUID courseId = objectMapper.readValue(courseJson, CourseResponse.class).getId();
+
+        ModuleCreateRequest modReq = ModuleCreateRequest.builder().title("Module UC74V").orderIndex(1).build();
+        String modJson = mockMvc.perform(post("/api/v1/courses/" + courseId + "/modules")
+                        .header("Authorization", "Bearer " + teacherToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(modReq)))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
+        UUID moduleId = objectMapper.readValue(modJson, ModuleResponse.class).getId();
+
+        LessonCreateRequest lessonReq = LessonCreateRequest.builder().title("Lesson UC74V").orderIndex(1).build();
+        String lessonJson = mockMvc.perform(post("/api/v1/modules/" + moduleId + "/lessons")
+                        .header("Authorization", "Bearer " + teacherToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(lessonReq)))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
+        UUID lessonId = objectMapper.readValue(lessonJson, LessonResponse.class).getId();
+
+        MockMultipartFile videoFile = new MockMultipartFile("file", "clip.mp4", "video/mp4", createFakeMp4Bytes());
+
+        mockMvc.perform(multipart("/api/v1/lessons/" + lessonId + "/materials")
+                        .file(videoFile)
+                        .param("title", "UC-74 Video материал")
+                        .param("type", "PRESENTATION")
+                        .header("Authorization", "Bearer " + teacherToken))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.processingStatus").value("PUBLISHED"));
     }
 
     @Test
@@ -1281,6 +1463,40 @@ class CoursewareApiIntegrationTest {
                 .andReturn().getResponse().getContentAsString();
         UUID materialId = objectMapper.readValue(materialJson, MaterialResponse.class).getId();
         return new MaterialFixture(materialId, lessonId);
+    }
+
+    /** UC-74: a real, PDFBox-parseable one-page PDF so processing can actually extract text from it. */
+    private static byte[] createMinimalPdfBytes(String text) throws IOException {
+        try (PDDocument document = new PDDocument()) {
+            PDPage page = new PDPage(PDRectangle.A4);
+            document.addPage(page);
+            try (PDPageContentStream content = new PDPageContentStream(document, page)) {
+                content.beginText();
+                content.setFont(new PDType1Font(Standard14Fonts.FontName.HELVETICA), 12);
+                content.newLineAtOffset(50, 700);
+                content.showText(text);
+                content.endText();
+            }
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            document.save(out);
+            return out.toByteArray();
+        }
+    }
+
+    /** UC-74: valid "%PDF-" magic bytes (passes FileValidationService) but no real PDF object structure (fails PDFBox parsing). */
+    private static byte[] createCorruptPdfBytes() {
+        return "%PDF-1.4\nthis is not a real PDF object structure, just garbage after the header"
+                .getBytes(StandardCharsets.UTF_8);
+    }
+
+    /** UC-74: valid MP4 "ftyp" magic bytes (passes FileValidationService); content past the header is irrelevant since ffprobe isn't installed in this test environment. */
+    private static byte[] createFakeMp4Bytes() {
+        byte[] bytes = new byte[32];
+        bytes[4] = 'f';
+        bytes[5] = 't';
+        bytes[6] = 'y';
+        bytes[7] = 'p';
+        return bytes;
     }
 
     @Test

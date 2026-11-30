@@ -38,6 +38,7 @@ public class MaterialService {
     private final StorageService storageService;
     private final FileValidationService fileValidationService;
     private final Team4EventPublisher team4EventPublisher;
+    private final MaterialProcessingService materialProcessingService;
 
     @Value
     @Builder
@@ -56,7 +57,9 @@ public class MaterialService {
 
         List<Material> materials = canSeeHidden
                 ? materialRepository.findByLessonId(lessonId)
-                : materialRepository.findByLessonIdAndHiddenFalse(lessonId);
+                : materialRepository.findByLessonIdAndHiddenFalse(lessonId).stream()
+                        .filter(m -> m.getProcessingStatus() == ProcessingStatus.PUBLISHED)
+                        .toList();
 
         return materials.stream().map(this::mapToResponse).toList();
     }
@@ -67,7 +70,7 @@ public class MaterialService {
                 .orElseThrow(() -> new ResourceNotFoundException("Материалът с ID " + materialId + " не е намерен."));
 
         courseService.checkStudentCourseAccess(material.getLesson().getModule().getCourse());
-        if (material.isHidden() && !canViewHidden(material.getLesson().getModule().getCourse())) {
+        if (isRestrictedFromStudents(material) && !canViewHidden(material.getLesson().getModule().getCourse())) {
             throw new ResourceNotFoundException("Материалът с ID " + materialId + " не е намерен.");
         }
 
@@ -126,6 +129,11 @@ public class MaterialService {
                     .build();
             materialVersionRepository.save(version);
             saved.getVersions().add(version);
+
+            // UC-74: extract text/metadata from the just-stored file before deciding whether
+            // this material is actually publishable.
+            saved.setProcessingStatus(ProcessingStatus.UPLOADED);
+            applyProcessingResult(saved, version, materialProcessingService.process(version));
         } else if (request.getFileUrl() != null && !request.getFileUrl().isBlank()) {
             MaterialVersion version = MaterialVersion.builder()
                     .material(saved)
@@ -141,16 +149,37 @@ public class MaterialService {
             saved.getVersions().add(version);
         }
 
-        log.info("Material created: id={}, lessonId={}, type={}", saved.getId(), lessonId, saved.getType());
+        materialRepository.save(saved);
+        log.info("Material created: id={}, lessonId={}, type={}, processingStatus={}",
+                saved.getId(), lessonId, saved.getType(), saved.getProcessingStatus());
 
-        // "Published" = visible to students the moment it exists (docs/API_CONTRACTS.md §5.4) -
-        // this codebase has no async processing pipeline yet, so creation itself is "finished
-        // processing" for a non-hidden material.
-        if (!saved.isHidden()) {
+        // "Published" to students (docs/API_CONTRACTS.md §5.4) requires both visibility
+        // (not hidden) and a finished, successful processing pass (UC-74).
+        if (!saved.isHidden() && saved.getProcessingStatus() == ProcessingStatus.PUBLISHED) {
             team4EventPublisher.recordMaterialPublished(saved);
         }
 
         return mapToResponse(saved);
+    }
+
+    /**
+     * UC-74: applies a {@link MaterialProcessingService.ProcessingResult} to the material/version
+     * pair it was computed for and persists the version's extracted stats.
+     */
+    private void applyProcessingResult(Material material, MaterialVersion version,
+            MaterialProcessingService.ProcessingResult result) {
+        version.setPageCount(result.getPageCount());
+        version.setDurationSeconds(result.getDurationSeconds());
+        materialVersionRepository.save(version);
+
+        material.setProcessingStatus(result.getStatus());
+        material.setExtractedText(result.getExtractedText());
+        material.setProcessingError(result.getError());
+
+        if (result.getStatus() == ProcessingStatus.REJECTED) {
+            log.warn("UC-74: material processing rejected for materialId={}, versionId={}: {}",
+                    material.getId(), version.getId(), result.getError());
+        }
     }
 
     @Transactional
@@ -178,8 +207,9 @@ public class MaterialService {
         Material updated = materialRepository.save(material);
         log.info("Material updated: id={}", updated.getId());
 
-        // Transition from hidden -> visible is also a "publish" (docs/API_CONTRACTS.md §5.4).
-        if (wasHidden && !updated.isHidden()) {
+        // Transition from hidden -> visible is also a "publish" (docs/API_CONTRACTS.md §5.4),
+        // but only once UC-74 processing has actually finished successfully.
+        if (wasHidden && !updated.isHidden() && updated.getProcessingStatus() == ProcessingStatus.PUBLISHED) {
             team4EventPublisher.recordMaterialPublished(updated);
         }
 
@@ -242,9 +272,20 @@ public class MaterialService {
 
         MaterialVersion saved = materialVersionRepository.save(version);
         material.getVersions().add(0, saved);
+
+        // UC-74: a replacement file needs to be (re-)processed before the material counts
+        // as published again - e.g. a corrupt replacement PDF must not silently keep serving
+        // stale extracted text from the previous version.
+        material.setProcessingStatus(ProcessingStatus.UPLOADED);
+        applyProcessingResult(material, saved, materialProcessingService.process(saved));
         materialRepository.save(material);
 
-        log.info("Material version added via multipart: materialId={}, version={}", materialId, newVersionNumber);
+        if (!material.isHidden() && material.getProcessingStatus() == ProcessingStatus.PUBLISHED) {
+            team4EventPublisher.recordMaterialPublished(material);
+        }
+
+        log.info("Material version added via multipart: materialId={}, version={}, processingStatus={}",
+                materialId, newVersionNumber, material.getProcessingStatus());
         return mapToVersionResponse(saved);
     }
 
@@ -252,7 +293,7 @@ public class MaterialService {
     public List<MaterialVersionResponse> getVersions(UUID materialId) {
         Material material = getMaterialEntity(materialId);
         courseService.checkStudentCourseAccess(material.getLesson().getModule().getCourse());
-        if (material.isHidden() && !canViewHidden(material.getLesson().getModule().getCourse())) {
+        if (isRestrictedFromStudents(material) && !canViewHidden(material.getLesson().getModule().getCourse())) {
             throw new ResourceNotFoundException("Материалът с ID " + materialId + " не е намерен.");
         }
 
@@ -276,7 +317,7 @@ public class MaterialService {
             }
         }
 
-        if (material.isHidden() && !canViewHidden(material.getLesson().getModule().getCourse())) {
+        if (isRestrictedFromStudents(material) && !canViewHidden(material.getLesson().getModule().getCourse())) {
             throw new ResourceNotFoundException("Материалът с ID " + materialId + " не е намерен.");
         }
 
@@ -303,7 +344,7 @@ public class MaterialService {
             }
         }
 
-        if (material.isHidden() && !canViewHidden(material.getLesson().getModule().getCourse())) {
+        if (isRestrictedFromStudents(material) && !canViewHidden(material.getLesson().getModule().getCourse())) {
             throw new ResourceNotFoundException("Материалът с ID " + materialId + " не е намерен.");
         }
 
@@ -336,6 +377,15 @@ public class MaterialService {
     public Material getMaterialEntity(UUID materialId) {
         return materialRepository.findById(materialId)
                 .orElseThrow(() -> new ResourceNotFoundException("Материалът с ID " + materialId + " не е намерен."));
+    }
+
+    /**
+     * UC-74: a material is restricted from ordinary students if it's explicitly hidden,
+     * OR its file hasn't successfully finished processing yet (still UPLOADED/PROCESSING,
+     * or REJECTED). Privileged roles bypass this the same way they bypass {@code hidden}.
+     */
+    private boolean isRestrictedFromStudents(Material material) {
+        return material.isHidden() || material.getProcessingStatus() != ProcessingStatus.PUBLISHED;
     }
 
     private boolean canViewHidden(Course course) {
@@ -401,6 +451,8 @@ public class MaterialService {
                 .videoUrl(material.getVideoUrl())
                 .hidden(material.isHidden())
                 .updatedAt(material.getUpdatedAt())
+                .processingStatus(material.getProcessingStatus())
+                .processingError(material.getProcessingError())
                 .build();
     }
 
@@ -417,6 +469,8 @@ public class MaterialService {
                 .uploadedById(version.getUploadedBy() != null ? version.getUploadedBy().getId() : null)
                 .uploadedByName(version.getUploadedBy() != null ? version.getUploadedBy().getFullName() : null)
                 .uploadedAt(version.getUploadedAt())
+                .pageCount(version.getPageCount())
+                .durationSeconds(version.getDurationSeconds())
                 .build();
     }
 }

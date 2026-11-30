@@ -92,6 +92,9 @@ erDiagram
         varchar video_url
         int current_version
         boolean is_hidden
+        varchar processing_status "UC-74: UPLOADED, PROCESSING, PUBLISHED, REJECTED"
+        text extracted_text "UC-74: PDF text, searchable"
+        varchar processing_error "UC-74: reason when REJECTED"
         timestamptz created_at
         timestamptz updated_at
     }
@@ -107,6 +110,8 @@ erDiagram
         varchar file_hash "SHA-256"
         uuid uploaded_by FK
         timestamptz uploaded_at
+        int page_count "UC-74: PDF only"
+        int duration_seconds "UC-74: video only, via ffprobe"
     }
 
     TAGS {
@@ -251,6 +256,9 @@ erDiagram
 | `video_url` | `VARCHAR(1000)` | `NULL` | URL за видео (при тип `VIDEO_LINK`) |
 | `current_version` | `INT` | `NOT NULL DEFAULT 1` | Номер на актуалната версия |
 | `is_hidden` | `BOOLEAN` | `NOT NULL DEFAULT false` | Скрит ли е за студенти (US-05) |
+| `processing_status` | `VARCHAR(20)` | `NOT NULL DEFAULT 'PUBLISHED', CHECK (processing_status IN ('UPLOADED', 'PROCESSING', 'PUBLISHED', 'REJECTED'))` | UC-74: статус на обработка на текущия файл. Материали без файл за обработка (видео връзки, чисти бележки) остават `PUBLISHED` веднага |
+| `extracted_text` | `TEXT` | `NULL` | UC-74: текст, извлечен от PDF (Apache PDFBox) при обработка — използва се от търсачката (UC-31) |
+| `processing_error` | `VARCHAR(500)` | `NULL` | UC-74: причина за `REJECTED`, ако обработката е неуспешна |
 | `created_at` | `TIMESTAMPTZ` | `NOT NULL DEFAULT clock_timestamp()` | Време на създаване |
 | `updated_at` | `TIMESTAMPTZ` | `NOT NULL DEFAULT clock_timestamp()` | Време на промяна |
 
@@ -259,6 +267,8 @@ erDiagram
 - **Индекси:**  
   - `idx_materials_lesson_hidden` (B-tree) върху `(lesson_id, is_hidden)` — ключов индекс при показване на съдържание за студенти.
   - `idx_materials_type` (B-tree) върху `type` — филтриране по вид (напр. само задачи за Екип 3).
+  - `idx_materials_lesson_hidden_status` (B-tree) върху `(lesson_id, is_hidden, processing_status)` — UC-74: студентите виждат само `is_hidden = false AND processing_status = 'PUBLISHED'`.
+- **Видимост за студенти (UC-67/UC-74):** материал е видим за студент само ако `is_hidden = false` **и** `processing_status = 'PUBLISHED'`; преподавателят-собственик, `ADMIN`, `DEAN` и `INSPECTOR` виждат материала независимо от статуса (както вече правят за `is_hidden`).
 
 ---
 
@@ -277,6 +287,8 @@ erDiagram
 | `file_hash` | `VARCHAR(64)` | `NULL` | SHA-256 хеш за цялост и сигурност |
 | `uploaded_by` | `UUID` | `NOT NULL, REFERENCES users(id)` | Потребител, качил версията |
 | `uploaded_at` | `TIMESTAMPTZ` | `NOT NULL DEFAULT clock_timestamp()` | Дата и час на качване |
+| `page_count` | `INT` | `NULL` | UC-74: брой страници — попълнено само за обработени PDF файлове |
+| `duration_seconds` | `INT` | `NULL` | UC-74: продължителност в секунди (ffprobe) — попълнено само за обработени видео файлове |
 
 - **Релации:**  
   - `materials (1) -> material_versions (N)`: `ON DELETE CASCADE`.

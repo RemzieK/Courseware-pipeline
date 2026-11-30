@@ -9,7 +9,10 @@ FROM eclipse-temurin:21-jre
 WORKDIR /app
 RUN useradd -r -u 1001 appuser
 COPY --from=build /app/target/*.jar app.jar
-RUN apt-get update && apt-get install -y --no-install-recommends curl && rm -rf /var/lib/apt/lists/*
+# ffprobe (ffmpeg package) is required for UC-74 video metadata extraction; its absence is
+# handled gracefully at runtime (publishes without duration), but installing it here means
+# a real deploy gets real durations.
+RUN apt-get update && apt-get install -y --no-install-recommends curl ffmpeg && rm -rf /var/lib/apt/lists/*
 # Pre-create the storage mount point owned by appuser: Docker initializes a fresh named
 # volume from whatever already exists at the mount path in the image, ownership included.
 # Without this, docker-compose.yml's unicloud_storage volume mounts as root:root and every
