@@ -583,6 +583,129 @@ class CoursewareApiIntegrationTest {
     }
 
     @Test
+    @DisplayName("UC-41: Read marks & course progress are strictly scoped to the authenticated student (IDOR)")
+    void testReadMarkAndProgressIdorProtection() throws Exception {
+        String teacherToken = getTestToken("teacher1", "TEACHER", "teacher1@tu-sofia.bg", "usr-teacher-1");
+        String studentAToken = getTestToken("studentA", "STUDENT", "studentA@tu-sofia.bg", "usr-student-a-41");
+        String studentBToken = getTestToken("studentB", "STUDENT", "studentB@tu-sofia.bg", "usr-student-b-41");
+
+        // 1. Teacher creates Course -> Module -> Lesson -> Material
+        String code = "UC41-" + UUID.randomUUID().toString().substring(0, 8);
+        CourseCreateRequest courseReq = CourseCreateRequest.builder()
+                .code(code)
+                .title("IDOR Progress Testing")
+                .discipline("CS")
+                .semester("2026W")
+                .build();
+
+        String courseJson = mockMvc.perform(post("/api/v1/courses")
+                        .header("Authorization", "Bearer " + teacherToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(courseReq)))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        UUID courseId = objectMapper.readValue(courseJson, CourseResponse.class).getId();
+
+        ModuleCreateRequest modReq = ModuleCreateRequest.builder().title("Module IDOR").orderIndex(1).build();
+        String modJson = mockMvc.perform(post("/api/v1/courses/" + courseId + "/modules")
+                        .header("Authorization", "Bearer " + teacherToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(modReq)))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        UUID moduleId = objectMapper.readValue(modJson, ModuleResponse.class).getId();
+
+        LessonCreateRequest lessonReq = LessonCreateRequest.builder().title("Lesson IDOR").orderIndex(1).build();
+        String lessonJson = mockMvc.perform(post("/api/v1/modules/" + moduleId + "/lessons")
+                        .header("Authorization", "Bearer " + teacherToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(lessonReq)))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        UUID lessonId = objectMapper.readValue(lessonJson, LessonResponse.class).getId();
+
+        MaterialCreateRequest materialReq = MaterialCreateRequest.builder()
+                .type(MaterialType.NOTES)
+                .title("IDOR Test Material")
+                .fileUrl("https://storage.unicloud.tu-sofia.bg/files/idor-notes.pdf")
+                .fileName("idor-notes.pdf")
+                .mimeType("application/pdf")
+                .hidden(false)
+                .build();
+
+        String materialJson = mockMvc.perform(post("/api/v1/lessons/" + lessonId + "/materials")
+                        .header("Authorization", "Bearer " + teacherToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(materialReq)))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        UUID materialId = objectMapper.readValue(materialJson, MaterialResponse.class).getId();
+
+        // 2. Student A marks the material as read -> own read mark is created
+        String readMarkAJson = mockMvc.perform(put("/api/v1/materials/" + materialId + "/read")
+                        .header("Authorization", "Bearer " + studentAToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.materialId").value(materialId.toString()))
+                .andReturn().getResponse().getContentAsString();
+        UUID studentAId = objectMapper.readValue(readMarkAJson, ReadMarkResponse.class).getUserId();
+
+        // 3. IDOR check: Student B reads the SAME course's progress and must NOT see Student A's read mark
+        mockMvc.perform(get("/api/v1/courses/" + courseId + "/progress")
+                        .header("Authorization", "Bearer " + studentBToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.readMaterials").value(0))
+                .andExpect(jsonPath("$.progressPercentage").value(0.0))
+                .andExpect(jsonPath("$.readMarks").isEmpty());
+
+        // 4. Student B marks the same material as read -> gets their OWN independent read mark
+        String readMarkBJson = mockMvc.perform(put("/api/v1/materials/" + materialId + "/read")
+                        .header("Authorization", "Bearer " + studentBToken))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        UUID studentBId = objectMapper.readValue(readMarkBJson, ReadMarkResponse.class).getUserId();
+
+        org.junit.jupiter.api.Assertions.assertNotEquals(studentAId, studentBId);
+
+        // 5. Student A's progress is unaffected by Student B's actions and only exposes Student A's own mark
+        mockMvc.perform(get("/api/v1/courses/" + courseId + "/progress")
+                        .header("Authorization", "Bearer " + studentAToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.readMaterials").value(1))
+                .andExpect(jsonPath("$.readMarks", hasSize(1)))
+                .andExpect(jsonPath("$.readMarks[0].userId").value(studentAId.toString()));
+
+        // 6. IDOR check on removal: Student B unmarking their own read mark must NOT delete Student A's mark
+        mockMvc.perform(delete("/api/v1/materials/" + materialId + "/read")
+                        .header("Authorization", "Bearer " + studentBToken))
+                .andExpect(status().isNoContent());
+
+        mockMvc.perform(get("/api/v1/courses/" + courseId + "/progress")
+                        .header("Authorization", "Bearer " + studentAToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.readMaterials").value(1))
+                .andExpect(jsonPath("$.readMarks", hasSize(1)))
+                .andExpect(jsonPath("$.readMarks[0].userId").value(studentAId.toString()));
+
+        // 7. Student B now has no read marks left in the course (their own deletion only)
+        mockMvc.perform(get("/api/v1/courses/" + courseId + "/progress")
+                        .header("Authorization", "Bearer " + studentBToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.readMaterials").value(0))
+                .andExpect(jsonPath("$.readMarks").isEmpty());
+
+        // 8. Unauthenticated access to read-mark/progress endpoints is rejected
+        mockMvc.perform(put("/api/v1/materials/" + materialId + "/read"))
+                .andExpect(status().isUnauthorized());
+        mockMvc.perform(get("/api/v1/courses/" + courseId + "/progress"))
+                .andExpect(status().isUnauthorized());
+
+        // 9. Teacher role cannot mark materials as read (only STUDENT/ADMIN)
+        mockMvc.perform(put("/api/v1/materials/" + materialId + "/read")
+                        .header("Authorization", "Bearer " + teacherToken))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
     @DisplayName("UC-13: Safe upload controls reject executables (415) and oversized files (413)")
     void testFileSecurityPolicyRejections() throws Exception {
         String teacherToken = getTestToken("teacher1", "TEACHER", "teacher1@tu-sofia.bg", "usr-teacher-1");
