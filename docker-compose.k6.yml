@@ -1,0 +1,13 @@
+# UC-45: override за docker-compose.yml, което активира профила "demo" (DemoDataSeeder),
+# за да има предвидими курсове/материали за k6 сценария. Използване:
+#   docker compose -f docker-compose.yml -f docker-compose.k6.yml up -d --build
+# Виж scripts/run-k6-scenario.sh за пълния автоматизиран поток.
+#
+# Само backend1 сее демо данните: DemoDataSeeder пише и в споделената база, и в споделения
+# storage том (unicloud_storage), затова не е безопасно да тръгва конкурентно от 3 инстанции
+# при студен старт. backend2/backend3 остават без профила demo, но виждат същите данни -
+# базата и storage томът са общи за всички инстанции.
+services:
+  backend1:
+    environment:
+      SPRING_PROFILES_ACTIVE: demo
