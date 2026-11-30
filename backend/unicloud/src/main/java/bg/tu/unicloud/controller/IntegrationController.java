@@ -20,7 +20,6 @@ import org.springframework.web.bind.annotation.RestController;
 
 import java.util.Arrays;
 import java.util.List;
-import java.util.concurrent.TimeUnit;
 
 @RestController
 @RequestMapping("/api/v1/integrations")
@@ -58,7 +57,7 @@ public class IntegrationController {
         }
 
         return ResponseEntity.ok()
-                .cacheControl(CacheControl.maxAge(300, TimeUnit.SECONDS).cachePublic())
+                .cacheControl(CacheControl.noStore().cachePrivate())
                 .body(integrationService.getCourseMaterialCounts(ids));
     }
 
@@ -86,6 +85,8 @@ public class IntegrationController {
                 courseOfferingId, page, size, sort
         );
 
-        return ResponseEntity.ok(response);
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore().cachePrivate())
+                .body(response);
     }
 }
