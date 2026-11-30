@@ -947,3 +947,276 @@ button {
     min-height: 300px;
   }
 }
+
+
+
+/* UC-70 — Teacher panel */
+
+.teacher-page {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+
+.teacher-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.teacher-heading h1 {
+  margin: 0 0 8px;
+}
+
+.teacher-eyebrow {
+  margin: 0 0 8px;
+  color: var(--primary);
+  font-size: 0.75rem;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+}
+
+.teacher-subtitle,
+.teacher-card-heading p,
+.teacher-module-item p {
+  margin: 6px 0 0;
+  color: var(--muted);
+}
+
+.teacher-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px;
+}
+
+.teacher-card {
+  min-width: 0;
+  padding: 22px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--card);
+}
+
+.teacher-card-heading {
+  display: flex;
+  align-items: flex-start;
+  gap: 13px;
+  margin-bottom: 20px;
+}
+
+.teacher-card-heading h2 {
+  margin: 0;
+  font-size: 1.15rem;
+}
+
+.teacher-step {
+  display: grid;
+  width: 36px;
+  height: 36px;
+  flex: 0 0 36px;
+  place-items: center;
+  border-radius: 10px;
+  background: var(--bg);
+  color: var(--primary);
+  font-size: 0.8rem;
+  font-weight: 800;
+}
+
+.teacher-form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.teacher-form label {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  color: var(--text);
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
+.teacher-form input,
+.teacher-form select,
+.teacher-form textarea {
+  width: 100%;
+  min-width: 0;
+  padding: 11px 12px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+}
+
+.teacher-form textarea {
+  resize: vertical;
+}
+
+.teacher-form input:focus,
+.teacher-form select:focus,
+.teacher-form textarea:focus {
+  outline: 2px solid var(--primary);
+  outline-offset: 1px;
+}
+
+.teacher-primary-button,
+.teacher-secondary-button {
+  min-height: 42px;
+  padding: 10px 16px;
+  border: 0;
+  border-radius: 9px;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.teacher-primary-button {
+  background: var(--primary);
+  color: white;
+}
+
+.teacher-primary-button:hover {
+  background: var(--primary-dark);
+}
+
+.teacher-secondary-button {
+  border: 1px solid var(--line);
+  background: var(--card);
+  color: var(--text);
+}
+
+.teacher-primary-button:disabled,
+.teacher-secondary-button:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+.teacher-alert,
+.teacher-notice {
+  padding: 13px 16px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+
+.teacher-alert-error {
+  border-color: var(--error);
+  color: var(--error);
+}
+
+.teacher-alert-success {
+  border-color: var(--success);
+  color: var(--success);
+}
+
+.teacher-upload-pending {
+  padding: 12px;
+  border: 1px dashed var(--line);
+  border-radius: 9px;
+  color: var(--muted);
+  font-size: 0.85rem;
+  line-height: 1.5;
+}
+
+.teacher-file-picker input {
+  padding: 9px;
+}
+
+.teacher-file-info {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 12px;
+  border-radius: 9px;
+  background: var(--bg);
+  overflow-wrap: anywhere;
+}
+
+.teacher-file-info span,
+.teacher-muted {
+  color: var(--muted);
+}
+
+.teacher-upload-progress {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.teacher-upload-progress-track {
+  height: 8px;
+  flex: 1;
+  overflow: hidden;
+  border-radius: 99px;
+  background: var(--line);
+}
+
+.teacher-upload-progress-fill {
+  height: 100%;
+  border-radius: inherit;
+  background: var(--primary);
+  transition: width 150ms ease;
+}
+
+.teacher-course-overview {
+  width: 100%;
+}
+
+.teacher-module-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.teacher-module-item {
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 11px;
+}
+
+.teacher-module-item h3 {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.teacher-module-item ul {
+  margin: 12px 0 0;
+  padding-left: 20px;
+  color: var(--muted);
+}
+
+.teacher-module-item li + li {
+  margin-top: 6px;
+}
+
+.teacher-count {
+  display: inline-block;
+  margin-top: 10px;
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+
+@media (max-width: 800px) {
+  .teacher-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 520px) {
+  .teacher-heading {
+    flex-direction: column;
+  }
+
+  .teacher-card {
+    padding: 16px;
+  }
+
+  .teacher-secondary-button {
+    width: 100%;
+  }
+}

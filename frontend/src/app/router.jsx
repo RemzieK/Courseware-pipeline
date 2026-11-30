@@ -6,6 +6,7 @@ import CourseDetailsPage from "../pages/CourseDetailsPage";
 import MaterialPage from "../pages/MaterialPage";
 import SearchPage from "../pages/SearchPage";
 import LoginPage from "../pages/LoginPage";
+import TeacherPage from "../pages/TeacherPage";
 
 function HomePage() {
   return (
@@ -71,7 +72,7 @@ function AppRoutes() {
         <Route path="/materials/:materialId" element={<MaterialPage />} />
 
         <Route path="/search" element={<SearchPage />} />
-        <Route path="/teacher" element={<PlaceholderPage title="Преподавателски панел" />} />
+        <Route path="/teacher" element={<TeacherPage />} />
 
         <Route path="/login" element={<LoginPage />} />
 
