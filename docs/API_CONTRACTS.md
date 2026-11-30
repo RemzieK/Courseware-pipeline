@@ -65,7 +65,8 @@
 | `GET /courses/{courseId}/progress` | студент | собствените отметки за курса (SE 3) |
 | `GET /oauth2/authorization/unicloud` | всички | вход през SSO OIDC портала на Екип 1 (Authorization Code + PKCE S256) |
 | `POST /api/v1/auth/token` | тестове / интеграции | тестов bearer token за локални и CI интеграционни тестове |
-| `GET /actuator/health` | Nginx, мониторинг | liveness / readiness (без `/api/v1`) |
+| `GET /actuator/health` · `GET /actuator/health/liveness` · `GET /actuator/health/readiness` | Nginx, мониторинг | liveness / readiness (без `/api/v1`) |
+| `GET /actuator/prometheus` | Prometheus (UC-24) | Micrometer метрики в текстов формат за Prometheus (без `/api/v1`) |
 
 ### Материал (пример)
 
