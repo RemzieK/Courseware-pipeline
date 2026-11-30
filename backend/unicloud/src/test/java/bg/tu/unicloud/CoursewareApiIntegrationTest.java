@@ -13,7 +13,12 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
+import org.testcontainers.containers.PostgreSQLContainer;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
 
 import java.util.List;
 import java.util.UUID;
@@ -24,7 +29,25 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 @SpringBootTest
 @AutoConfigureMockMvc
+@Testcontainers(disabledWithoutDocker = true)
 class CoursewareApiIntegrationTest {
+
+    @Container
+    private static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>("postgres:16-alpine")
+            .withDatabaseName("unicloud")
+            .withUsername("unicloud")
+            .withPassword("unicloud");
+
+    @DynamicPropertySource
+    static void configurePostgres(DynamicPropertyRegistry registry) {
+        registry.add("spring.datasource.url", POSTGRES::getJdbcUrl);
+        registry.add("spring.datasource.username", POSTGRES::getUsername);
+        registry.add("spring.datasource.password", POSTGRES::getPassword);
+        registry.add("spring.datasource.driver-class-name", POSTGRES::getDriverClassName);
+        registry.add("spring.jpa.database-platform", () -> "org.hibernate.dialect.PostgreSQLDialect");
+        registry.add("spring.jpa.hibernate.ddl-auto", () -> "validate");
+        registry.add("spring.flyway.enabled", () -> true);
+    }
 
     @Autowired
     private MockMvc mockMvc;
@@ -285,6 +308,13 @@ class CoursewareApiIntegrationTest {
                 .andExpect(jsonPath("$.readMaterials").value(1))
                 .andExpect(jsonPath("$.progressPercentage").value(100.0));
 
+        String student2Token = getTestToken("student2", "STUDENT", "student2@tu-sofia.bg", "usr-student-2");
+        mockMvc.perform(get("/api/v1/courses/" + courseId + "/progress")
+                        .header("Authorization", "Bearer " + student2Token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.readMaterials").value(0))
+                .andExpect(jsonPath("$.readMarks", hasSize(0)));
+
         // 11. Service role restrictions test
         String serviceToken = getTestToken("service-judge", "SERVICE", "judge@autojudge.tu-sofia.bg", "usr-service-judge");
 
@@ -384,16 +414,37 @@ class CoursewareApiIntegrationTest {
     }
 
     @Test
-    @DisplayName("Search endpoint returns 200 with cache header")
+    @DisplayName("PostgreSQL search finds a Cyrillic typo and applies filters")
     void testSearchEndpoint() throws Exception {
+        String identity = UUID.randomUUID().toString();
+        String teacherToken = getTestToken(
+                "search-teacher-" + identity,
+                "TEACHER",
+                "search-" + identity + "@tu-sofia.bg",
+                "usr-search-teacher-" + identity);
+        String courseCode = "SEARCH-" + UUID.randomUUID().toString().substring(0, 8);
+        CourseCreateRequest request = CourseCreateRequest.builder()
+                .code(courseCode)
+                .title("Облачни технологии")
+                .discipline("Информатика")
+                .semester("2026W")
+                .build();
+
+        mockMvc.perform(post("/api/v1/courses")
+                        .header("Authorization", "Bearer " + teacherToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isCreated());
+
         mockMvc.perform(get("/api/v1/search")
-                        .param("q", "облак")
+                        .param("q", "облчни")
+                        .param("discipline", "Информатика")
                         .param("page", "0")
                         .param("size", "20"))
                 .andExpect(status().isOk())
                 .andExpect(header().string("Cache-Control", containsString("public")))
                 .andExpect(header().string("Cache-Control", containsString("max-age=60")))
-                .andExpect(jsonPath("$.content").isArray());
+                .andExpect(jsonPath("$.content[*].courseCode", hasItem(courseCode)));
     }
 
     @Test
