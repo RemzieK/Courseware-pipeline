@@ -17,18 +17,24 @@ import { check, fail } from 'k6';
 const BASE_URL = __ENV.BASE_URL || 'http://localhost:8080';
 const COURSE_CODE = __ENV.COURSE_CODE || 'DEMO-CLOUD-2026W';
 const STUDENT_PROFILE = __ENV.STUDENT_PROFILE || 'student1';
+// UC-47: re-measurement after fixes uses a heavier PEAK_VUS/RAMP_UP/HOLD/RAMP_DOWN to actually
+// exercise the limits found in the first run; defaults stay UC-45's original moderate profile.
+const PEAK_VUS = Number(__ENV.PEAK_VUS || 50);
+const RAMP_UP = __ENV.RAMP_UP || '20s';
+const HOLD = __ENV.HOLD || '40s';
+const RAMP_DOWN = __ENV.RAMP_DOWN || '10s';
 
 export const options = {
   scenarios: {
-    // Симулира сутрешен пик (08:15/10:15/14:15 от SLA.md) - кратко качване до 50 едновременни
-    // студенти и обратно, не непрекъснато натоварване.
+    // Симулира сутрешен пик (08:15/10:15/14:15 от SLA.md) - кратко качване и обратно,
+    // не непрекъснато натоварване.
     morning_peak: {
       executor: 'ramping-vus',
       startVUs: 0,
       stages: [
-        { duration: '20s', target: 50 },
-        { duration: '40s', target: 50 },
-        { duration: '10s', target: 0 },
+        { duration: RAMP_UP, target: PEAK_VUS },
+        { duration: HOLD, target: PEAK_VUS },
+        { duration: RAMP_DOWN, target: 0 },
       ],
       gracefulRampDown: '5s',
     },
