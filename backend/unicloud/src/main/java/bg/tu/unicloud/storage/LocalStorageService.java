@@ -5,6 +5,7 @@ import bg.tu.unicloud.exception.ResourceNotFoundException;
 import jakarta.annotation.PostConstruct;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.core.io.Resource;
 import org.springframework.core.io.UrlResource;
 import org.springframework.stereotype.Service;
@@ -21,10 +22,12 @@ import java.nio.file.StandardOpenOption;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
+import java.util.Optional;
 import java.util.UUID;
 
 @Slf4j
 @Service
+@ConditionalOnProperty(name = "storage.provider", havingValue = "local")
 public class LocalStorageService implements StorageService {
 
     private final Path rootLocation;
@@ -167,5 +170,20 @@ public class LocalStorageService implements StorageService {
         } catch (IOException e) {
             log.warn("Could not delete file at: {}", cleanPath, e);
         }
+    }
+
+    @Override
+    public Optional<String> presignDownload(String storagePath) {
+        return Optional.empty();
+    }
+
+    @Override
+    public Optional<PresignedUpload> presignUpload(String storagePath, String mimeType) {
+        return Optional.empty();
+    }
+
+    @Override
+    public Optional<StoredFile> inspectUploaded(String storagePath, String fileName) {
+        return Optional.empty();
     }
 }
