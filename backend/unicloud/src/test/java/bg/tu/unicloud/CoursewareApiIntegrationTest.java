@@ -136,7 +136,7 @@ class CoursewareApiIntegrationTest {
                 sub,
                 role,
                 List.of(101L),
-                3600
+                1800
         );
     }
 
@@ -725,7 +725,7 @@ class CoursewareApiIntegrationTest {
         // 101 (shared with other tests), so this test uses its own offering id + matching token.
         long courseOfferingId = 174074L;
         String studentToken = jwtTokenService.createToken(
-                "usr-uc74r-student", "STUDENT", List.of(courseOfferingId), 3600);
+                "usr-uc74r-student", "STUDENT", List.of(courseOfferingId), 1800);
 
         String code = "UC74R-" + UUID.randomUUID().toString().substring(0, 8);
         CourseCreateRequest courseReq = CourseCreateRequest.builder()
@@ -1084,7 +1084,7 @@ class CoursewareApiIntegrationTest {
         // test needs its own offering id and a matching enrollment claim, built directly.
         long courseOfferingId = 104499L;
         String studentToken = jwtTokenService.createToken(
-                "usr-student-uc44", "STUDENT", List.of(courseOfferingId), 3600);
+                "usr-student-uc44", "STUDENT", List.of(courseOfferingId), 1800);
 
         String code = "UC44-" + UUID.randomUUID().toString().substring(0, 8);
         CourseCreateRequest courseReq = CourseCreateRequest.builder()
@@ -1235,7 +1235,7 @@ class CoursewareApiIntegrationTest {
         String teacherToken = getTestToken("teacher1", "TEACHER", "teacher1@tu-sofia.bg", "usr-teacher-1");
         long courseOfferingId = 107501L;
         String studentToken = jwtTokenService.createToken(
-                "usr-student-uc75a", "STUDENT", List.of(courseOfferingId), 3600);
+                "usr-student-uc75a", "STUDENT", List.of(courseOfferingId), 1800);
 
         UUID materialId = createCourseModuleLessonMaterial(teacherToken, "UC75A", courseOfferingId, "Retry Material").materialId();
 
@@ -1299,7 +1299,7 @@ class CoursewareApiIntegrationTest {
         String teacherToken = getTestToken("teacher1", "TEACHER", "teacher1@tu-sofia.bg", "usr-teacher-1");
         long courseOfferingId = 107502L;
         String studentToken = jwtTokenService.createToken(
-                "usr-student-uc75b", "STUDENT", List.of(courseOfferingId), 3600);
+                "usr-student-uc75b", "STUDENT", List.of(courseOfferingId), 1800);
 
         UUID materialId = createCourseModuleLessonMaterial(teacherToken, "UC75B", courseOfferingId, "Dead Letter Material").materialId();
 
@@ -1512,7 +1512,7 @@ class CoursewareApiIntegrationTest {
         // 101 (shared with other tests), so this test uses its own offering id + matching token.
         long courseOfferingId = 176076L;
         String studentToken = jwtTokenService.createToken(
-                "usr-uc76-student", "STUDENT", List.of(courseOfferingId), 3600);
+                "usr-uc76-student", "STUDENT", List.of(courseOfferingId), 1800);
 
         String code = "UC76-" + UUID.randomUUID().toString().substring(0, 8);
         CourseCreateRequest courseReq = CourseCreateRequest.builder()
