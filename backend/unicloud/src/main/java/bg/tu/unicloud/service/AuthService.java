@@ -1,3 +1,4 @@
+
 package bg.tu.unicloud.service;
 
 import bg.tu.unicloud.dto.AuthTokenRequest;
@@ -10,9 +11,12 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 @Slf4j
 @Service
@@ -32,35 +36,50 @@ public class AuthService {
         if ("student1".equalsIgnoreCase(username)) {
             role = role != null ? role : "STUDENT";
             sub = sub != null ? sub : "usr-student-1";
-            courses = courses != null ? courses : List.of(101L, 205L, 306L);
+
+            // Запазваме подадените записвания и добавяме
+            // двата курса, предназначени за тестовия профил.
+            Set<Long> student1Courses = new LinkedHashSet<>(
+                    courses != null ? courses : List.of(101L, 205L, 306L)
+            );
+            student1Courses.addAll(List.of(1001L, 102L));
+            courses = new ArrayList<>(student1Courses);
+
         } else if ("student2".equalsIgnoreCase(username)) {
             role = role != null ? role : "STUDENT";
             sub = sub != null ? sub : "usr-student-2";
             courses = courses != null ? courses : List.of(101L);
+
         } else if ("teacher1".equalsIgnoreCase(username)) {
             role = role != null ? role : "TEACHER";
             sub = sub != null ? sub : "usr-teacher-1";
             courses = courses != null ? courses : List.of(101L);
+
         } else if ("teacher2".equalsIgnoreCase(username)) {
             role = role != null ? role : "TEACHER";
             sub = sub != null ? sub : "usr-teacher-2";
             courses = courses != null ? courses : List.of(205L);
+
         } else if ("admin1".equalsIgnoreCase(username)) {
             role = role != null ? role : "ADMIN";
             sub = sub != null ? sub : "usr-admin-1";
             courses = courses != null ? courses : List.of();
+
         } else if ("dean1".equalsIgnoreCase(username)) {
             role = role != null ? role : "DEAN";
             sub = sub != null ? sub : "usr-dean-1";
             courses = courses != null ? courses : List.of();
+
         } else if ("inspector1".equalsIgnoreCase(username)) {
             role = role != null ? role : "INSPECTOR";
             sub = sub != null ? sub : "usr-inspector-1";
             courses = courses != null ? courses : List.of();
+
         } else if ("service-judge".equalsIgnoreCase(username)) {
             role = role != null ? role : "SERVICE";
             sub = sub != null ? sub : "usr-service-judge";
             courses = courses != null ? courses : List.of();
+
         } else {
             // Generic fallback
             if (role == null) role = "STUDENT";

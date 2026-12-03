@@ -55,25 +55,66 @@ public class DemoDataSeeder implements ApplicationRunner {
     private final StorageService storageService;
 
     @Override
-    @Transactional
-    public void run(ApplicationArguments args) {
-        User teacher = ensureDemoTeacher();
-        int createdCourses = 0;
-        for (CourseSeed seed : courseSeeds()) {
-            Optional<Course> existingCourse = courseRepository.findByCode(seed.code());
-            if (existingCourse.isPresent()) {
-                if (!existingCourse.get().getTeacher().getId().equals(teacher.getId())) {
-                    throw new IllegalStateException(
-                            "Demo course code is already assigned to another teacher: " + seed.code());
-                }
-                log.info("Demo course {} already exists; skipping it", seed.code());
-                continue;
+@Transactional
+public void run(ApplicationArguments args) {
+    User teacher = ensureDemoTeacher();
+    int createdCourses = 0;
+
+    for (CourseSeed seed : courseSeeds()) {
+        Optional<Course> existingCourse = courseRepository.findByCode(seed.code());
+
+        if (existingCourse.isPresent()) {
+            if (!existingCourse.get().getTeacher().getId().equals(teacher.getId())) {
+                throw new IllegalStateException(
+                        "Demo course code is already assigned to another teacher: " + seed.code());
             }
-            createCourse(seed, teacher);
-            createdCourses++;
+
+            log.info("Demo course {} already exists; skipping it", seed.code());
+            continue;
         }
-        log.info("Demo data seeding completed; created {} courses", createdCourses);
+
+        createCourse(seed, teacher);
+        createdCourses++;
     }
+
+    ensureLocalTestCourseOffering();
+
+    log.info("Demo data seeding completed; created {} courses", createdCourses);
+}
+
+private void ensureLocalTestCourseOffering() {
+    Optional<Course> courseOptional = courseRepository.findByCode("CS-102");
+
+    if (courseOptional.isEmpty()) {
+        log.info("Local test course CS-102 not found; skipping offering ID assignment");
+        return;
+    }
+
+    Course course = courseOptional.get();
+
+    if (course.getExternalCourseOfferingId() != null) {
+        log.info(
+                "Course CS-102 already has external offering ID {}; preserving it",
+                course.getExternalCourseOfferingId()
+        );
+        return;
+    }
+
+    Optional<Course> existingOffering =
+            courseRepository.findByExternalCourseOfferingId(102L);
+
+    if (existingOffering.isPresent()
+            && !existingOffering.get().getId().equals(course.getId())) {
+        throw new IllegalStateException(
+                "External course offering ID 102 is already assigned to another course"
+        );
+    }
+
+    course.setExternalCourseOfferingId(102L);
+    courseRepository.save(course);
+
+    log.info("Assigned test offering ID 102 to local course CS-102");
+}
 
     private User ensureDemoTeacher() {
         Optional<User> bySubject = userRepository.findByExternalSubject(TEACHER_SUBJECT);
