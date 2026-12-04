@@ -3,6 +3,7 @@ package bg.tu.unicloud.service;
 import bg.tu.unicloud.dto.*;
 import bg.tu.unicloud.exception.AccessForbiddenException;
 import bg.tu.unicloud.exception.BadRequestException;
+import bg.tu.unicloud.exception.ConflictException;
 import bg.tu.unicloud.exception.ResourceNotFoundException;
 import bg.tu.unicloud.integration.Team4EventPublisher;
 import bg.tu.unicloud.model.*;
@@ -41,7 +42,6 @@ public class MaterialService {
     private final StorageService storageService;
     private final FileValidationService fileValidationService;
     private final Team4EventPublisher team4EventPublisher;
-    private final MaterialProcessingService materialProcessingService;
 
     @Value
     @Builder
@@ -133,10 +133,7 @@ public class MaterialService {
             materialVersionRepository.save(version);
             saved.getVersions().add(version);
 
-            // UC-74: extract text/metadata from the just-stored file before deciding whether
-            // this material is actually publishable.
-            saved.setProcessingStatus(ProcessingStatus.UPLOADED);
-            applyProcessingResult(saved, version, materialProcessingService.process(version));
+            saved.setProcessingStatus(ProcessingStatus.PROCESSING);
         } else if (request.getFileUrl() != null && !request.getFileUrl().isBlank()) {
             MaterialVersion version = MaterialVersion.builder()
                     .material(saved)
@@ -150,6 +147,7 @@ public class MaterialService {
                     .build();
             materialVersionRepository.save(version);
             saved.getVersions().add(version);
+            saved.setProcessingStatus(ProcessingStatus.PROCESSING);
         }
 
         materialRepository.save(saved);
@@ -165,24 +163,66 @@ public class MaterialService {
         return mapToResponse(saved);
     }
 
-    /**
-     * UC-74: applies a {@link MaterialProcessingService.ProcessingResult} to the material/version
-     * pair it was computed for and persists the version's extracted stats.
-     */
-    private void applyProcessingResult(Material material, MaterialVersion version,
-            MaterialProcessingService.ProcessingResult result) {
-        version.setPageCount(result.getPageCount());
-        version.setDurationSeconds(result.getDurationSeconds());
+    @Transactional
+    public void recordProcessingResult(UUID materialId, MaterialProcessingResultRequest request) {
+        Material material = materialRepository.findByIdForUpdate(materialId)
+                .orElseThrow(() -> new ResourceNotFoundException("Материалът с ID " + materialId + " не е намерен."));
+
+        if (request.getStatus() != ProcessingStatus.PUBLISHED && request.getStatus() != ProcessingStatus.REJECTED) {
+            throw new BadRequestException("Резултатът трябва да е PUBLISHED или REJECTED.");
+        }
+        if (request.getStatus() == ProcessingStatus.REJECTED
+                && (request.getError() == null || request.getError().isBlank())) {
+            throw new BadRequestException("Причината за отхвърляне е задължителна.");
+        }
+        if (request.getStatus() == ProcessingStatus.PUBLISHED
+                && request.getError() != null && !request.getError().isBlank()) {
+            throw new BadRequestException("Успешната обработка не трябва да съдържа грешка.");
+        }
+
+        int versionNumber = request.getVersionNumber();
+        if (material.getCurrentVersion() != versionNumber) {
+            throw new ConflictException("Резултатът се отнася до стара версия на материала.");
+        }
+        MaterialVersion version = materialVersionRepository.findByMaterialIdAndVersionNumber(materialId, versionNumber)
+                .orElseThrow(() -> new ResourceNotFoundException("Версията на материала не е намерена."));
+
+        if (material.getProcessingStatus() == ProcessingStatus.PUBLISHED
+                || material.getProcessingStatus() == ProcessingStatus.REJECTED) {
+            if (isSameProcessingResult(material, version, request)) {
+                return;
+            }
+            throw new ConflictException("За тази версия вече е записан различен резултат.");
+        }
+        if (material.getProcessingStatus() != ProcessingStatus.PROCESSING) {
+            throw new ConflictException("Материалът не е в състояние за приключване на обработката.");
+        }
+
+        version.setPageCount(request.getPageCount());
+        version.setDurationSeconds(request.getDurationSeconds());
         materialVersionRepository.save(version);
 
-        material.setProcessingStatus(result.getStatus());
-        material.setExtractedText(result.getExtractedText());
-        material.setProcessingError(result.getError());
+        material.setProcessingStatus(request.getStatus());
+        material.setExtractedText(request.getExtractedText());
+        material.setProcessingError(request.getStatus() == ProcessingStatus.REJECTED ? request.getError() : null);
+        materialRepository.save(material);
 
-        if (result.getStatus() == ProcessingStatus.REJECTED) {
-            log.warn("UC-74: material processing rejected for materialId={}, versionId={}: {}",
-                    material.getId(), version.getId(), result.getError());
+        if (request.getStatus() == ProcessingStatus.REJECTED) {
+            log.warn("UC-67: material processing rejected for materialId={}, version={}: {}",
+                    materialId, versionNumber, request.getError());
+        } else if (!material.isHidden()) {
+            team4EventPublisher.recordMaterialPublished(material);
         }
+    }
+
+    private boolean isSameProcessingResult(Material material, MaterialVersion version,
+            MaterialProcessingResultRequest request) {
+        String error = request.getStatus() == ProcessingStatus.REJECTED ? request.getError() : null;
+        return material.getProcessingStatus() == request.getStatus()
+                && Objects.equals(material.getExtractedText(), request.getExtractedText())
+                && Objects.equals(material.getProcessingError(), error)
+                && Objects.equals(version.getPageCount(), request.getPageCount())
+                && Objects.equals(version.getDurationSeconds(), request.getDurationSeconds());
     }
 
     @Transactional
@@ -221,7 +261,8 @@ public class MaterialService {
 
     @Transactional
     public MaterialVersionResponse addVersion(UUID materialId, MaterialVersionCreateRequest request) {
-        Material material = getMaterialEntity(materialId);
+        Material material = materialRepository.findByIdForUpdate(materialId)
+            .orElseThrow(() -> new ResourceNotFoundException("Материалът с ID " + materialId + " не е намерен."));
         courseService.checkCourseOwnership(material.getLesson().getModule().getCourse());
 
         User uploader = currentUserService.requireCurrentUserEntity();
@@ -241,6 +282,9 @@ public class MaterialService {
 
         MaterialVersion saved = materialVersionRepository.save(version);
         material.getVersions().add(0, saved);
+        material.setProcessingStatus(ProcessingStatus.PROCESSING);
+        material.setExtractedText(null);
+        material.setProcessingError(null);
         materialRepository.save(material);
 
         log.info("Material version added: materialId={}, version={}", materialId, newVersionNumber);
@@ -249,7 +293,8 @@ public class MaterialService {
 
     @Transactional
     public MaterialVersionResponse addVersion(UUID materialId, MultipartFile file) {
-        Material material = getMaterialEntity(materialId);
+        Material material = materialRepository.findByIdForUpdate(materialId)
+            .orElseThrow(() -> new ResourceNotFoundException("Материалът с ID " + materialId + " не е намерен."));
         courseService.checkCourseOwnership(material.getLesson().getModule().getCourse());
 
         fileValidationService.validateFile(file);
@@ -276,16 +321,10 @@ public class MaterialService {
         MaterialVersion saved = materialVersionRepository.save(version);
         material.getVersions().add(0, saved);
 
-        // UC-74: a replacement file needs to be (re-)processed before the material counts
-        // as published again - e.g. a corrupt replacement PDF must not silently keep serving
-        // stale extracted text from the previous version.
-        material.setProcessingStatus(ProcessingStatus.UPLOADED);
-        applyProcessingResult(material, saved, materialProcessingService.process(saved));
+        material.setProcessingStatus(ProcessingStatus.PROCESSING);
+        material.setExtractedText(null);
+        material.setProcessingError(null);
         materialRepository.save(material);
-
-        if (!material.isHidden() && material.getProcessingStatus() == ProcessingStatus.PUBLISHED) {
-            team4EventPublisher.recordMaterialPublished(material);
-        }
 
         log.info("Material version added via multipart: materialId={}, version={}, processingStatus={}",
                 materialId, newVersionNumber, material.getProcessingStatus());
@@ -314,7 +353,8 @@ public class MaterialService {
 
     @Transactional
     public MaterialVersionResponse completePresignedUpload(UUID materialId, CompleteUploadRequest request) {
-        Material material = getMaterialEntity(materialId);
+        Material material = materialRepository.findByIdForUpdate(materialId)
+            .orElseThrow(() -> new ResourceNotFoundException("Материалът с ID " + materialId + " не е намерен."));
         courseService.checkCourseOwnership(material.getLesson().getModule().getCourse());
 
         String fileName = sanitizeFileName(request.getFileName());
@@ -363,13 +403,11 @@ public class MaterialService {
         MaterialVersion saved = materialVersionRepository.save(version);
         material.getVersions().add(0, saved);
         material.setCurrentVersion(versionNumber);
-        material.setProcessingStatus(ProcessingStatus.UPLOADED);
-        applyProcessingResult(material, saved, materialProcessingService.process(saved));
+        material.setProcessingStatus(ProcessingStatus.PROCESSING);
+        material.setExtractedText(null);
+        material.setProcessingError(null);
         materialRepository.save(material);
 
-        if (!material.isHidden() && material.getProcessingStatus() == ProcessingStatus.PUBLISHED) {
-            team4EventPublisher.recordMaterialPublished(material);
-        }
         return mapToVersionResponse(saved);
     }
 

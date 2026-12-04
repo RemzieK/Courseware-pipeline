@@ -698,23 +698,101 @@ class CoursewareApiIntegrationTest {
                         .param("type", "NOTES")
                         .header("Authorization", "Bearer " + teacherToken))
                 .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.processingStatus").value("PUBLISHED"))
+                .andExpect(jsonPath("$.processingStatus").value("PROCESSING"))
                 .andReturn().getResponse().getContentAsString();
         UUID materialId = objectMapper.readValue(matJson, MaterialResponse.class).getId();
 
         mockMvc.perform(get("/api/v1/materials/" + materialId + "/versions"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$[0].pageCount").value(1))
+                .andExpect(jsonPath("$[0].pageCount").doesNotExist())
                 .andExpect(jsonPath("$[0].durationSeconds").doesNotExist());
+
+        String processorToken = getTestToken("uc67-processor", "PROCESSOR", "processor@unicloud.local", "usr-uc67-processor");
+        String callbackPath = "/api/v1/internal/material-processing/" + materialId + "/result";
+        mockMvc.perform(post("/api/v1/auth/token")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"username\":\"attempted-processor\",\"role\":\"PROCESSOR\"}"))
+                .andExpect(status().isForbidden());
+        MaterialProcessingResultRequest firstResult = MaterialProcessingResultRequest.builder()
+                .versionNumber(1)
+                .status(bg.tu.unicloud.model.ProcessingStatus.PUBLISHED)
+                .extractedText("Lecture about " + uniqueKeyword + " and cloud technologies")
+                .pageCount(1)
+                .build();
+        String firstResultJson = objectMapper.writeValueAsString(firstResult);
+
+        mockMvc.perform(post(callbackPath)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(firstResultJson))
+                .andExpect(status().isUnauthorized());
+        mockMvc.perform(post(callbackPath)
+                        .header("Authorization", "Bearer " + teacherToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(firstResultJson))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(post(callbackPath)
+                        .header("Authorization", "Bearer " + processorToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(firstResultJson))
+                .andExpect(status().isNoContent());
+        mockMvc.perform(post(callbackPath)
+                        .header("Authorization", "Bearer " + processorToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(firstResultJson))
+                .andExpect(status().isNoContent());
 
         // The acceptance criterion: search finds the material by text that only exists inside
         // the extracted PDF body, not in its title or description.
+        mockMvc.perform(get("/api/v1/materials/" + materialId))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.processingStatus").value("PUBLISHED"));
+        mockMvc.perform(get("/api/v1/materials/" + materialId + "/versions"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].pageCount").value(1));
         mockMvc.perform(get("/api/v1/search")
                         .param("q", uniqueKeyword)
                         .param("page", "0")
                         .param("size", "20"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.content[*].id", hasItem(materialId.toString())));
+
+        MaterialProcessingResultRequest conflictingResult = MaterialProcessingResultRequest.builder()
+                .versionNumber(1)
+                .status(bg.tu.unicloud.model.ProcessingStatus.PUBLISHED)
+                .extractedText("conflicting result")
+                .pageCount(1)
+                .build();
+        mockMvc.perform(post(callbackPath)
+                        .header("Authorization", "Bearer " + processorToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(conflictingResult)))
+                .andExpect(status().isConflict());
+
+        MockMultipartFile replacementPdf = new MockMultipartFile("file", "replacement.pdf", "application/pdf",
+                createMinimalPdfBytes("Replacement lecture"));
+        mockMvc.perform(multipart("/api/v1/materials/" + materialId + "/versions")
+                        .file(replacementPdf)
+                        .header("Authorization", "Bearer " + teacherToken))
+                .andExpect(status().isCreated());
+        mockMvc.perform(post(callbackPath)
+                        .header("Authorization", "Bearer " + processorToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(firstResultJson))
+                .andExpect(status().isConflict());
+        mockMvc.perform(get("/api/v1/materials/" + materialId))
+                .andExpect(status().isNotFound());
+
+        MaterialProcessingResultRequest replacementResult = MaterialProcessingResultRequest.builder()
+                .versionNumber(2)
+                .status(bg.tu.unicloud.model.ProcessingStatus.PUBLISHED)
+                .extractedText("Replacement lecture")
+                .pageCount(1)
+                .build();
+        mockMvc.perform(post(callbackPath)
+                        .header("Authorization", "Bearer " + processorToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(replacementResult)))
+                .andExpect(status().isNoContent());
     }
 
     @Test
@@ -762,10 +840,21 @@ class CoursewareApiIntegrationTest {
                         .param("type", "NOTES")
                         .header("Authorization", "Bearer " + teacherToken))
                 .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.processingStatus").value("REJECTED"))
-                .andExpect(jsonPath("$.processingError").isNotEmpty())
+                .andExpect(jsonPath("$.processingStatus").value("PROCESSING"))
                 .andReturn().getResponse().getContentAsString();
         UUID materialId = objectMapper.readValue(matJson, MaterialResponse.class).getId();
+
+        String processorToken = getTestToken("uc74r-processor", "PROCESSOR", "processor-reject@unicloud.local", "usr-uc74r-processor");
+        MaterialProcessingResultRequest rejectedResult = MaterialProcessingResultRequest.builder()
+                .versionNumber(1)
+                .status(bg.tu.unicloud.model.ProcessingStatus.REJECTED)
+                .error("PDF could not be parsed")
+                .build();
+        mockMvc.perform(post("/api/v1/internal/material-processing/" + materialId + "/result")
+                        .header("Authorization", "Bearer " + processorToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(rejectedResult)))
+                .andExpect(status().isNoContent());
 
         // Confirm the REJECTED material is invisible to the (enrolled) student even though
         // it isn't hidden.
@@ -824,7 +913,7 @@ class CoursewareApiIntegrationTest {
                         .param("type", "PRESENTATION")
                         .header("Authorization", "Bearer " + teacherToken))
                 .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.processingStatus").value("PUBLISHED"));
+                .andExpect(jsonPath("$.processingStatus").value("PROCESSING"));
     }
 
     @Test
