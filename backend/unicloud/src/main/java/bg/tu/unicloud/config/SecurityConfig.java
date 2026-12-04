@@ -61,6 +61,10 @@ public class SecurityConfig {
                                                 .requestMatchers(HttpMethod.POST, "/api/v1/integrations/team4-events/dead-letters/resubmit")
                                                 .hasRole("ADMIN")
 
+                                                // UC-67: only the material processor may submit processing results
+                                                .requestMatchers("/api/v1/internal/material-processing/**")
+                                                .hasRole("PROCESSOR")
+
                                                 // Integrations for Service (AutoJudge) and Admin
                                                 .requestMatchers("/api/v1/integrations/**")
                                                 .hasAnyRole("SERVICE", "ADMIN")
