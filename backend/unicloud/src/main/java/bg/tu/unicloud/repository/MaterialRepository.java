@@ -3,7 +3,9 @@ import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import bg.tu.unicloud.model.Material;
 import bg.tu.unicloud.model.MaterialType;
 import bg.tu.unicloud.model.ProcessingStatus;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -20,6 +22,10 @@ public interface MaterialRepository extends JpaRepository<Material, UUID>, JpaSp
         List<Material> findByLessonIdAndHiddenFalse(UUID lessonId);
 
         List<Material> findByLessonId(UUID lessonId);
+
+        @Lock(LockModeType.PESSIMISTIC_WRITE)
+        @Query("SELECT m FROM Material m WHERE m.id = :id")
+        Optional<Material> findByIdForUpdate(@Param("id") UUID id);
 
         List<Material> findByType(MaterialType type);
 
@@ -93,6 +99,7 @@ public interface MaterialRepository extends JpaRepository<Material, UUID>, JpaSp
                         JOIN mod.course c
                         WHERE c.externalCourseOfferingId IN :courseOfferingIds
                           AND m.hidden = false
+                          AND m.processingStatus = bg.tu.unicloud.model.ProcessingStatus.PUBLISHED
                         GROUP BY c.externalCourseOfferingId
                         """)
         List<Object[]> countPublishedMaterialsByCourseOfferingIds(

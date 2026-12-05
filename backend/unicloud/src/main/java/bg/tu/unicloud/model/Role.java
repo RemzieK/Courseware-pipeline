@@ -9,5 +9,6 @@ public enum Role {
     ADMIN,
     DEAN,
     INSPECTOR,
-    SERVICE
+    SERVICE,
+    PROCESSOR
 }

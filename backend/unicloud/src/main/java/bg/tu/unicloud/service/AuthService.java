@@ -3,6 +3,7 @@ package bg.tu.unicloud.service;
 
 import bg.tu.unicloud.dto.AuthTokenRequest;
 import bg.tu.unicloud.dto.AuthTokenResponse;
+import bg.tu.unicloud.exception.AccessForbiddenException;
 import bg.tu.unicloud.security.AuthenticatedUser;
 import bg.tu.unicloud.security.JwtTokenService;
 import bg.tu.unicloud.security.UserClaimService;
@@ -85,6 +86,10 @@ public class AuthService {
             if (role == null) role = "STUDENT";
             if (sub == null) sub = "usr-" + username;
             if (courses == null) courses = List.of();
+        }
+
+        if ("PROCESSOR".equals(role)) {
+            throw new AccessForbiddenException("Роля PROCESSOR не може да се издава чрез тестовия endpoint.");
         }
 
         Map<String, Object> claims = new HashMap<>();

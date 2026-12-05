@@ -61,7 +61,8 @@ public class UserClaimService {
         try {
             Role role = Role.valueOf(roleStr);
             if (role != Role.STUDENT && role != Role.TEACHER && role != Role.ADMIN
-                    && role != Role.DEAN && role != Role.INSPECTOR && role != Role.SERVICE) {
+                    && role != Role.DEAN && role != Role.INSPECTOR && role != Role.SERVICE
+                    && role != Role.PROCESSOR) {
                 throw new AccessForbiddenException("Неподдържана роля в системата: " + roleStr);
             }
             return role;
