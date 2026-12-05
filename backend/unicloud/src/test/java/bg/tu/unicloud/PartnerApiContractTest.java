@@ -112,15 +112,53 @@ class PartnerApiContractTest {
                 .hidden(false)
                 .processingStatus(ProcessingStatus.PUBLISHED)
                 .build());
+        materialRepository.save(Material.builder()
+                .lesson(lesson)
+                .type(MaterialType.NOTES)
+                .title("UC-77 Processing Material")
+                .currentVersion(1)
+                .hidden(false)
+                .processingStatus(ProcessingStatus.PROCESSING)
+                .build());
+        materialRepository.save(Material.builder()
+                .lesson(lesson)
+                .type(MaterialType.NOTES)
+                .title("UC-77 Hidden Material")
+                .currentVersion(1)
+                .hidden(true)
+                .processingStatus(ProcessingStatus.PUBLISHED)
+                .build());
 
         String serviceToken = jwtTokenService.createToken("service-uc77", "SERVICE", List.of(), 1800);
-        String body = mockMvc.perform(get("/api/v1/integrations/courses/materials/count")
+        JsonNode response = objectMapper.readTree(mockMvc.perform(get("/api/v1/integrations/courses/materials/count")
                         .header("Authorization", "Bearer " + serviceToken)
                         .param("courseOfferingIds", String.valueOf(courseOfferingId)))
                 .andExpect(status().isOk())
-                .andReturn().getResponse().getContentAsString();
+            .andReturn().getResponse().getContentAsString());
 
-        assertNoViolations(objectMapper.readTree(body), "team1-materials-count-response.schema.json");
+        assertNoViolations(response, "team1-materials-count-response.schema.json");
+        assertThat(response.get(0).get("publishedMaterials").asLong()).isEqualTo(1);
+
+        JsonNode singularResponse = objectMapper.readTree(mockMvc.perform(
+                get("/api/v1/integrations/courses/{courseOfferingId}/materials/count", courseOfferingId)
+                    .header("Authorization", "Bearer " + serviceToken))
+            .andExpect(status().isOk())
+            .andReturn().getResponse().getContentAsString());
+        assertThat(singularResponse.get("courseOfferingId").asLong()).isEqualTo(courseOfferingId);
+        assertThat(singularResponse.get("publishedMaterials").asLong()).isEqualTo(1);
+
+        JsonNode emptyResponse = objectMapper.readTree(mockMvc.perform(
+                get("/api/v1/integrations/courses/{courseOfferingId}/materials/count", 177099L)
+                    .header("Authorization", "Bearer " + serviceToken))
+            .andExpect(status().isOk())
+            .andReturn().getResponse().getContentAsString());
+        assertThat(emptyResponse.get("publishedMaterials").asLong()).isZero();
+        assertThat(emptyResponse.get("updatedAt").isNull()).isTrue();
+
+        String studentToken = jwtTokenService.createToken("student-uc77", "STUDENT", List.of(), 1800);
+        mockMvc.perform(get("/api/v1/integrations/courses/{courseOfferingId}/materials/count", courseOfferingId)
+                .header("Authorization", "Bearer " + studentToken))
+            .andExpect(status().isForbidden());
     }
 
     @Test
