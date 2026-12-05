@@ -68,6 +68,16 @@ public class IntegrationService {
                 .toList();
     }
 
+        @Transactional(readOnly = true)
+        public CourseMaterialCountResponse getCourseMaterialCount(Long courseOfferingId) {
+                return getCourseMaterialCounts(List.of(courseOfferingId)).stream()
+                                .findFirst()
+                                .orElseGet(() -> CourseMaterialCountResponse.builder()
+                                                .courseOfferingId(courseOfferingId)
+                                                .publishedMaterials(0)
+                                                .build());
+        }
+
     private AssignmentIntegrationResponse mapToIntegrationResponse(Material m) {
         Course course = m.getLesson() != null && m.getLesson().getModule() != null
                 ? m.getLesson().getModule().getCourse() : null;

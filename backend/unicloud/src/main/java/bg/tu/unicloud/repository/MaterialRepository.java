@@ -93,6 +93,7 @@ public interface MaterialRepository extends JpaRepository<Material, UUID>, JpaSp
                         JOIN mod.course c
                         WHERE c.externalCourseOfferingId IN :courseOfferingIds
                           AND m.hidden = false
+                          AND m.processingStatus = bg.tu.unicloud.model.ProcessingStatus.PUBLISHED
                         GROUP BY c.externalCourseOfferingId
                         """)
         List<Object[]> countPublishedMaterialsByCourseOfferingIds(

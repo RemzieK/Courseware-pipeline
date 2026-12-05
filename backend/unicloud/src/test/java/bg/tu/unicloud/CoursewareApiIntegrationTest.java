@@ -1071,6 +1071,12 @@ class CoursewareApiIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(header().string("Cache-Control", containsString("no-store")))
                 .andExpect(header().string("Cache-Control", containsString("private")));
+
+        mockMvc.perform(get("/api/v1/integrations/courses/{courseOfferingId}/materials/count", 4300)
+                        .header("Authorization", "Bearer " + serviceToken))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Cache-Control", containsString("no-store")))
+                .andExpect(header().string("Cache-Control", containsString("private")));
     }
 
     @Test
