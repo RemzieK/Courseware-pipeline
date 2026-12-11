@@ -1,5 +1,6 @@
 package bg.tu.unicloud.security;
 
+import bg.tu.unicloud.integration.Team1ResilienceService;
 import com.nimbusds.jose.JOSEObjectType;
 import com.nimbusds.jose.JWSAlgorithm;
 import com.nimbusds.jose.JWSHeader;
@@ -40,15 +41,18 @@ public class JwtTokenService {
     private final String audience;
     private final byte[] sharedSecret;
     private final DefaultJWTProcessor<SecurityContext> team1JwtProcessor;
+    private final Team1ResilienceService team1ResilienceService;
 
     @Autowired
     public JwtTokenService(
             @Value("${unicloud.auth.issuer:https://auth.unicloud.tu-sofia.bg}") String issuer,
             @Value("${unicloud.auth.audience:unicloud-api}") String audience,
             @Value("${unicloud.auth.jwt-secret:unicloud-dev-jwt-super-secret-key-at-least-256-bits-long!}") String secret,
-            @Value("${unicloud.auth.jwks-uri:https://auth.unicloud.tu-sofia.bg/protocol/openid-connect/certs}") String jwksUri) {
+            @Value("${unicloud.auth.jwks-uri:https://auth.unicloud.tu-sofia.bg/protocol/openid-connect/certs}") String jwksUri,
+            Team1ResilienceService team1ResilienceService) {
         this.issuer = issuer;
         this.audience = audience;
+        this.team1ResilienceService = team1ResilienceService;
         try {
             // SHA-256 digest ensures 256 bits for HMAC-SHA256
             this.sharedSecret = MessageDigest.getInstance("SHA-256").digest(secret.getBytes(StandardCharsets.UTF_8));
@@ -60,7 +64,12 @@ public class JwtTokenService {
 
     public JwtTokenService(String issuer, String audience, String secret) {
         this(issuer, audience, secret,
-                "https://auth.unicloud.tu-sofia.bg/protocol/openid-connect/certs");
+                "https://auth.unicloud.tu-sofia.bg/protocol/openid-connect/certs",
+                null);
+    }
+
+    public JwtTokenService(String issuer, String audience, String secret, String jwksUri) {
+        this(issuer, audience, secret, jwksUri, null);
     }
 
     /**
@@ -108,7 +117,18 @@ public class JwtTokenService {
                     }
                     yield signedJWT.getJWTClaimsSet();
                 }
-                case "RS256" -> team1JwtProcessor.process(signedJWT, null);
+                case "RS256" -> {
+                    if (team1ResilienceService == null) {
+                        yield team1JwtProcessor.process(signedJWT, null);
+                    }
+                    yield team1ResilienceService.execute(() -> {
+                        try {
+                            return team1JwtProcessor.process(signedJWT, null);
+                        } catch (Exception e) {
+                            throw new RuntimeException("Team 1 JWKS verification failed", e);
+                        }
+                    });
+                }
                 default -> {
                     log.warn("Rejected unsupported JWT signing algorithm");
                     yield null;
