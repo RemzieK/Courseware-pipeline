@@ -8,6 +8,8 @@ import bg.tu.unicloud.exception.ResourceNotFoundException;
 import bg.tu.unicloud.integration.Team4EventPublisher;
 import bg.tu.unicloud.model.Course;
 import bg.tu.unicloud.model.Material;
+import bg.tu.unicloud.model.MaterialType;
+import bg.tu.unicloud.model.ProcessingStatus;
 import bg.tu.unicloud.model.ReadMark;
 import bg.tu.unicloud.model.Role;
 import bg.tu.unicloud.model.User;
@@ -22,6 +24,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
 import java.util.Optional;
+import java.time.Instant;
 import java.util.UUID;
 
 @Slf4j
@@ -45,7 +48,11 @@ public class ReadMarkService {
         Material material = materialRepository.findById(materialId)
                 .orElseThrow(() -> new ResourceNotFoundException("Материалът с ID " + materialId + " не е намерен."));
 
-        if (material.isHidden() && !currentUserService.isAdmin()) {
+        if (!currentUserService.isAdmin()
+                && (material.isHidden()
+                || !material.isEffectivelyPublished(Instant.now())
+                || material.getProcessingStatus() != ProcessingStatus.PUBLISHED
+                || material.getType() == MaterialType.ASSIGNMENT_TESTS)) {
             throw new ResourceNotFoundException("Материалът с ID " + materialId + " не е намерен.");
         }
 
@@ -83,6 +90,14 @@ public class ReadMarkService {
         Material material = materialRepository.findById(materialId)
                 .orElseThrow(() -> new ResourceNotFoundException("Материалът с ID " + materialId + " не е намерен."));
 
+        if (!currentUserService.isAdmin()
+                && (material.isHidden()
+                || !material.isEffectivelyPublished(Instant.now())
+                || material.getProcessingStatus() != ProcessingStatus.PUBLISHED
+                || material.getType() == MaterialType.ASSIGNMENT_TESTS)) {
+            throw new ResourceNotFoundException("Материалът с ID " + materialId + " не е намерен.");
+        }
+
         readMarkRepository.deleteByUserIdAndMaterialId(currentUser.getId(), materialId);
         log.info("Material read mark removed: materialId={}, userId={}", materialId, currentUser.getId());
 
@@ -95,7 +110,7 @@ public class ReadMarkService {
         Course course = courseService.getCourseEntity(courseId);
 
         List<ReadMark> readMarks = readMarkRepository.findByUserIdAndCourseId(currentUser.getId(), courseId);
-        long totalMaterials = materialRepository.countNonHiddenMaterialsByCourseId(courseId);
+        long totalMaterials = materialRepository.countVisibleMaterialsByCourseId(courseId);
 
         long upToDateReadCount = readMarks.stream()
                 .filter(rm -> rm.getMaterial() == null || rm.getVersionAtRead() >= rm.getMaterial().getCurrentVersion())
