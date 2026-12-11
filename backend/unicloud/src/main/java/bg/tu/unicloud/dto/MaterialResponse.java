@@ -2,6 +2,7 @@ package bg.tu.unicloud.dto;
 
 import bg.tu.unicloud.model.MaterialType;
 import bg.tu.unicloud.model.ProcessingStatus;
+import bg.tu.unicloud.model.MaterialVisibility;
 import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -57,6 +58,13 @@ public class MaterialResponse {
 
     @Schema(description = "Флаг дали материалът е скрит от студенти", example = "false")
     private boolean hidden;
+
+    @Schema(description = "Жизнен цикъл на видимостта",
+            allowableValues = {"DRAFT", "SCHEDULED", "PUBLISHED"})
+    private MaterialVisibility visibilityStatus;
+
+    @Schema(description = "Планирана дата за публикуване")
+    private Instant publishAt;
 
     @Schema(description = "Дата и час на последна промяна (UTC)", example = "2026-11-20T14:00:00Z")
     private Instant updatedAt;

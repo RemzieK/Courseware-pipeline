@@ -6,6 +6,7 @@ import bg.tu.unicloud.model.Material;
 import bg.tu.unicloud.model.MaterialType;
 import bg.tu.unicloud.model.Module;
 import bg.tu.unicloud.model.ProcessingStatus;
+import bg.tu.unicloud.model.MaterialVisibility;
 import bg.tu.unicloud.model.Tag;
 import bg.tu.unicloud.model.User;
 import jakarta.persistence.criteria.CriteriaBuilder;
@@ -16,6 +17,7 @@ import org.springframework.data.jpa.domain.Specification;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.time.Instant;
 
 /**
  * JPA Specifications for the UC-31 full-text search feature.
@@ -117,8 +119,16 @@ public final class SearchSpecification {
 
             List<Predicate> predicates = new ArrayList<>();
 
-            // Hidden materials are not searchable
-            predicates.add(cb.isFalse(root.get("hidden")));
+            // UC-96: drafts and future scheduled publications are never searchable.
+            Instant now = Instant.now();
+            predicates.add(cb.or(
+                    cb.and(
+                            cb.equal(root.get("visibilityStatus"), MaterialVisibility.PUBLISHED),
+                            cb.isFalse(root.get("hidden"))),
+                    cb.and(
+                            cb.equal(root.get("visibilityStatus"), MaterialVisibility.SCHEDULED),
+                            cb.isNotNull(root.get("publishAt")),
+                            cb.lessThanOrEqualTo(root.get("publishAt"), now))));
 
             // UC-74: a material whose file hasn't finished processing (or was rejected)
             // has no reliable extracted text yet and must not surface in search.
