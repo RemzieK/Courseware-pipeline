@@ -70,6 +70,15 @@ public class Material {
     @Column(name = "is_hidden", nullable = false)
     private boolean hidden = false;
 
+    @Builder.Default
+    @NotNull
+    @Enumerated(EnumType.STRING)
+    @Column(name = "visibility_status", length = 20, nullable = false)
+    private MaterialVisibility visibilityStatus = MaterialVisibility.PUBLISHED;
+
+    @Column(name = "publish_at")
+    private Instant publishAt;
+
     /**
      * UC-74: materials with an uploaded file (PDF, video) go UPLOADED -> PROCESSING ->
      * PUBLISHED/REJECTED. Materials with nothing to process (video links, plain notes)
@@ -127,6 +136,15 @@ public class Material {
     public void removeTag(Tag tag) {
         tags.remove(tag);
         tag.getMaterials().remove(this);
+    }
+
+    public boolean isEffectivelyPublished(Instant now) {
+        if (visibilityStatus == MaterialVisibility.PUBLISHED) {
+            return !hidden;
+        }
+        return visibilityStatus == MaterialVisibility.SCHEDULED
+                && publishAt != null
+                && !publishAt.isAfter(now);
     }
 
     @Override

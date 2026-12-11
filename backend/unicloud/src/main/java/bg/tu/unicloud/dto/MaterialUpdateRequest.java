@@ -1,6 +1,7 @@
 package bg.tu.unicloud.dto;
 
 import io.swagger.v3.oas.annotations.media.Schema;
+import bg.tu.unicloud.model.MaterialVisibility;
 import jakarta.validation.constraints.Size;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -8,6 +9,7 @@ import lombok.Data;
 import lombok.NoArgsConstructor;
 
 import java.util.List;
+import java.time.Instant;
 
 @Data
 @Builder
@@ -32,4 +34,11 @@ public class MaterialUpdateRequest {
 
     @Schema(description = "Показване/скриване на материала от студенти", example = "false")
     private Boolean hidden;
+
+    @Schema(description = "Видимост на материала",
+            allowableValues = {"DRAFT", "SCHEDULED", "PUBLISHED"})
+    private MaterialVisibility visibilityStatus;
+
+    @Schema(description = "Дата и час за автоматично публикуване")
+    private Instant publishAt;
 }
