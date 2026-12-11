@@ -2,6 +2,7 @@ package bg.tu.unicloud.repository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import bg.tu.unicloud.model.Material;
 import bg.tu.unicloud.model.MaterialType;
+import bg.tu.unicloud.model.MaterialVisibility;
 import bg.tu.unicloud.model.ProcessingStatus;
 import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -20,6 +21,9 @@ import java.util.UUID;
 public interface MaterialRepository extends JpaRepository<Material, UUID>, JpaSpecificationExecutor<Material> {
 
         List<Material> findByLessonIdAndHiddenFalse(UUID lessonId);
+
+        List<Material> findByVisibilityStatusAndPublishAtLessThanEqual(
+                        MaterialVisibility visibilityStatus, Instant publishAt);
 
         List<Material> findByLessonId(UUID lessonId);
 
@@ -50,7 +54,14 @@ public interface MaterialRepository extends JpaRepository<Material, UUID>, JpaSp
                         JOIN mod.course c
                         WHERE (:courseOfferingId IS NULL OR c.externalCourseOfferingId = :courseOfferingId)
                           AND m.type = bg.tu.unicloud.model.MaterialType.ASSIGNMENT
-                          AND m.hidden = false
+                          AND (m.hidden = false
+                               OR (m.visibilityStatus = bg.tu.unicloud.model.MaterialVisibility.SCHEDULED
+                                   AND m.publishAt IS NOT NULL
+                                   AND m.publishAt <= :now))
+                          AND (m.visibilityStatus = bg.tu.unicloud.model.MaterialVisibility.PUBLISHED
+                               OR (m.visibilityStatus = bg.tu.unicloud.model.MaterialVisibility.SCHEDULED
+                                   AND m.publishAt IS NOT NULL
+                                   AND m.publishAt <= :now))
                           AND m.processingStatus = bg.tu.unicloud.model.ProcessingStatus.PUBLISHED
                           AND (m.updatedAt >= :updatedSince
                                OR EXISTS (
@@ -63,6 +74,7 @@ public interface MaterialRepository extends JpaRepository<Material, UUID>, JpaSp
         org.springframework.data.domain.Page<Material> findAssignmentsWithFilters(
                         @Param("courseOfferingId") Long courseOfferingId,
                         @Param("updatedSince") Instant updatedSince,
+                        @Param("now") Instant now,
                         org.springframework.data.domain.Pageable pageable);
 
         /** UC-76: the (always-hidden) ASSIGNMENT_TESTS test data archives attached to the assignment's lesson. */
@@ -74,7 +86,14 @@ public interface MaterialRepository extends JpaRepository<Material, UUID>, JpaSp
                         JOIN m.lesson l
                         JOIN l.module mod
                         JOIN mod.course c
-                        WHERE m.hidden = false
+                        WHERE (m.hidden = false
+                               OR (m.visibilityStatus = bg.tu.unicloud.model.MaterialVisibility.SCHEDULED
+                                   AND m.publishAt IS NOT NULL
+                                   AND m.publishAt <= CURRENT_TIMESTAMP))
+                          AND (m.visibilityStatus = bg.tu.unicloud.model.MaterialVisibility.PUBLISHED
+                               OR (m.visibilityStatus = bg.tu.unicloud.model.MaterialVisibility.SCHEDULED
+                                   AND m.publishAt IS NOT NULL
+                                   AND m.publishAt <= CURRENT_TIMESTAMP))
                           AND (:q IS NULL OR LOWER(m.title) LIKE LOWER(CONCAT('%', :q, '%'))
                                OR LOWER(m.description) LIKE LOWER(CONCAT('%', :q, '%')))
                           AND (:discipline IS NULL OR LOWER(c.discipline) LIKE LOWER(CONCAT('%', :discipline, '%')))
@@ -84,12 +103,24 @@ public interface MaterialRepository extends JpaRepository<Material, UUID>, JpaSp
                         @Param("discipline") String discipline,
                         org.springframework.data.domain.Pageable pageable);
 
-        @Query("SELECT COUNT(m) FROM Material m " +
-                        "JOIN m.lesson l " +
-                        "JOIN l.module mod " +
-                        "JOIN mod.course c " +
-                        "WHERE c.id = :courseId AND m.hidden = false")
-        long countNonHiddenMaterialsByCourseId(@Param("courseId") UUID courseId);
+        @Query("""
+                        SELECT COUNT(m) FROM Material m
+                        JOIN m.lesson l
+                        JOIN l.module mod
+                        JOIN mod.course c
+                        WHERE c.id = :courseId
+                          AND (m.hidden = false
+                               OR (m.visibilityStatus = bg.tu.unicloud.model.MaterialVisibility.SCHEDULED
+                                   AND m.publishAt IS NOT NULL
+                                   AND m.publishAt <= CURRENT_TIMESTAMP))
+                          AND m.type != bg.tu.unicloud.model.MaterialType.ASSIGNMENT_TESTS
+                          AND m.processingStatus = bg.tu.unicloud.model.ProcessingStatus.PUBLISHED
+                          AND (m.visibilityStatus = bg.tu.unicloud.model.MaterialVisibility.PUBLISHED
+                               OR (m.visibilityStatus = bg.tu.unicloud.model.MaterialVisibility.SCHEDULED
+                                   AND m.publishAt IS NOT NULL
+                                   AND m.publishAt <= CURRENT_TIMESTAMP))
+                        """)
+        long countVisibleMaterialsByCourseId(@Param("courseId") UUID courseId);
 
         @Query("""
                         SELECT c.externalCourseOfferingId, COUNT(m), MAX(m.updatedAt)
@@ -98,7 +129,14 @@ public interface MaterialRepository extends JpaRepository<Material, UUID>, JpaSp
                         JOIN l.module mod
                         JOIN mod.course c
                         WHERE c.externalCourseOfferingId IN :courseOfferingIds
-                          AND m.hidden = false
+                          AND (m.hidden = false
+                               OR (m.visibilityStatus = bg.tu.unicloud.model.MaterialVisibility.SCHEDULED
+                                   AND m.publishAt IS NOT NULL
+                                   AND m.publishAt <= CURRENT_TIMESTAMP))
+                          AND (m.visibilityStatus = bg.tu.unicloud.model.MaterialVisibility.PUBLISHED
+                               OR (m.visibilityStatus = bg.tu.unicloud.model.MaterialVisibility.SCHEDULED
+                                   AND m.publishAt IS NOT NULL
+                                   AND m.publishAt <= CURRENT_TIMESTAMP))
                           AND m.processingStatus = bg.tu.unicloud.model.ProcessingStatus.PUBLISHED
                         GROUP BY c.externalCourseOfferingId
                         """)

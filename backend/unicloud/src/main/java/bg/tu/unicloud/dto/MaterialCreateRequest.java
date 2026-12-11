@@ -1,6 +1,7 @@
 package bg.tu.unicloud.dto;
 
 import bg.tu.unicloud.model.MaterialType;
+import bg.tu.unicloud.model.MaterialVisibility;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
@@ -11,6 +12,7 @@ import lombok.Data;
 import lombok.NoArgsConstructor;
 
 import java.util.List;
+import java.time.Instant;
 
 @Data
 @Builder
@@ -42,6 +44,14 @@ public class MaterialCreateRequest {
 
     @Schema(description = "Ако true, материалът е невидим за студенти", example = "false")
     private Boolean hidden;
+
+    @Schema(description = "Видимост на материала", example = "PUBLISHED",
+            allowableValues = {"DRAFT", "SCHEDULED", "PUBLISHED"})
+    private MaterialVisibility visibilityStatus;
+
+    @Schema(description = "Дата и час за автоматично публикуване; задължителна при SCHEDULED",
+            example = "2026-12-20T10:00:00Z")
+    private Instant publishAt;
 
     @Schema(description = "URL на начален файл (при JSON качване без multipart)", example = "https://storage.example.com/file.pdf")
     private String fileUrl;
