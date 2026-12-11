@@ -16,6 +16,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.http.CacheControl;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -64,6 +65,17 @@ public class IntegrationController {
         return ResponseEntity.ok()
                 .cacheControl(CacheControl.noStore().cachePrivate())
                 .body(integrationService.getCourseMaterialCounts(ids));
+    }
+
+    @GetMapping("/courses/{courseOfferingId}/materials/count")
+    @Operation(
+            summary = "Брой публикувани материали за курсова оферта",
+            description = "Изисква роля SERVICE или ADMIN.")
+    public ResponseEntity<CourseMaterialCountResponse> getCourseMaterialCount(
+            @PathVariable Long courseOfferingId) {
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore().cachePrivate())
+                .body(integrationService.getCourseMaterialCount(courseOfferingId));
     }
 
     @GetMapping("/assignments")

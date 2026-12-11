@@ -1,6 +1,6 @@
-# Интеграционни адаптери (UC-44, UC-75, UC-76, UC-77)
+# Интеграционни адаптери (UC-44, UC-68, UC-75, UC-76, UC-77)
 
-Този документ обобщава трите интеграционни посоки на UniCloud от гледна точка на кода (SE 3): вход от Екип 1, задачи към Екип 3 и събития към Екип 4. Пълният договорен формат е в `API_CONTRACTS.md` (раздели 3, 4 и 5); тук е само как е реализиран в backend-а и как се демонстрира.
+Този документ обобщава интеграционните посоки на UniCloud от гледна точка на кода (SE 3): вход и брой материали за Екип 1, задачи към Екип 3 и събития към Екип 4. Пълният договорен формат е в `API_CONTRACTS.md` (раздели 3, 4 и 5); тук е само как е реализиран в backend-а и как се демонстрира.
 
 ---
 
@@ -11,13 +11,15 @@
 - **Код:** `backend/unicloud/src/main/java/bg/tu/unicloud/security/{CustomOidcUserService,UserClaimService,JwtAuthenticationFilter}.java`.
 - **Договор:** `API_CONTRACTS.md` раздел 3; отворени въпроси в раздел 6 (точки 1, 3*).
 
-## 2. Задачи към Екип 3 (AutoJudge)
+## 2. Брой материали за Екип 1 и задачи към Екип 3
 
-- **Какво:** два публично документирани, но достъпни само за `SERVICE`/`ADMIN` ендпойнта:
+- **Брой материали за Екип 1 (UC-68):** достъпни само за `SERVICE`/`ADMIN`:
+  - `GET /api/v1/integrations/courses/{courseOfferingId}/materials/count` – брои видимите материали със статус `PUBLISHED` за една курсова оферта; при нула резултати връща `publishedMaterials: 0` и `updatedAt: null`.
+  - `GET /api/v1/integrations/courses/materials/count?courseOfferingIds=101,205` – съвместим bulk endpoint, който връща масив със същите полета за подадените оферти.
+- **Задачи към Екип 3 (AutoJudge):** endpoint-ът също е достъпен само за `SERVICE`/`ADMIN`:
   - `GET /api/v1/integrations/assignments` – странициран списък с материали тип `ASSIGNMENT`, вкл. SHA-256 на файла. Поддържа `courseOfferingId` и `updatedSince` (UC-76) филтри.
-  - `GET /api/v1/integrations/courses/materials/count` – брой публикувани материали по `courseOfferingId`.
 - **UC-76 (Седмица 2):** всеки запис в списъка по-горе получава и `testMaterials` – тестовите архиви (`ASSIGNMENT_TESTS`) в **същото занятие** като условието (няма отделна таблица за връзката; групирането е по `lesson_id`). `ASSIGNMENT_TESTS` е нов тип материал, скрит за студенти **винаги, по тип**, независимо от флага `hidden` – виждат го само преподавателят-собственик, `ADMIN` и служебният токен на Екип 3. Същият токен вече сваля файлове и от двата типа (`GET /materials/{id}/file`), не само `ASSIGNMENT`. Разрешен формат за архива: `.zip`.
-- **Защо `private, no-store`:** отговорите са специфични за извикващия служебен токен; споделен кеш (Cloudflare) не прави разлика по `Authorization`, затова не се кешират (вж. UC-43).
+- **Защо `private, no-store`:** интеграционните отговори са защитени с bearer token; споделен кеш (Cloudflare) не трябва да ги кешира. За UC-68 Екип 1 пази последната успешна стойност от своята страна и я показва при недостъпност на UniCloud (вж. UC-43 и `API_CONTRACTS.md` §3.4).
 - **Код:** `IntegrationController`, `IntegrationService`, `MaterialService#isRestrictedFromStudents`.
 - **Договор:** `API_CONTRACTS.md` раздел 4 (4.6 за тестовите материали).
 
