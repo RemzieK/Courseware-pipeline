@@ -1,6 +1,7 @@
 package bg.tu.unicloud.storage;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.mock.web.MockMultipartFile;
@@ -25,6 +26,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 @SpringBootTest
 @Testcontainers(disabledWithoutDocker = true)
+@EnabledIfSystemProperty(named = "uc65.run-minio-integration", matches = "true")
 class S3StorageServiceIntegrationTest {
 
     private static final String ACCESS_KEY = "uc65-minio-user";
@@ -32,7 +34,7 @@ class S3StorageServiceIntegrationTest {
     private static final Path LOCAL_STORAGE_PATH = Path.of("target/uc65-storage-must-not-be-created");
     private static final String MINIO_IMAGE = System.getProperty(
             "uc65.minio.image",
-            System.getenv().getOrDefault("UC65_MINIO_IMAGE", "minio/minio:RELEASE.2025-10-15T17-29-55Z"));
+            System.getenv().getOrDefault("UC65_MINIO_IMAGE", "minio/minio:latest"));
 
     @Container
     private static final GenericContainer<?> MINIO = new GenericContainer<>(

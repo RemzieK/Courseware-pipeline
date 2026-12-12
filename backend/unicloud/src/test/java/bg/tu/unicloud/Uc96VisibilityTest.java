@@ -57,7 +57,7 @@ class Uc96VisibilityTest {
                 .role(Role.TEACHER)
                 .build());
         Course course = courseRepository.save(Course.builder()
-                .code("UC96-" + UUID.randomUUID())
+                .code("UC96-" + UUID.randomUUID().toString().substring(0, 8))
                 .title("UC-96 Course")
                 .discipline("Security")
                 .semester("2026W")
@@ -94,7 +94,7 @@ class Uc96VisibilityTest {
                 .andExpect(jsonPath("$").isEmpty());
 
         mockMvc.perform(get("/api/v1/search")
-                        .param("q", "UC96")
+                        .param("q", "UC96 Secret")
                         .header("Authorization", "Bearer " + studentToken))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.content").isEmpty());
