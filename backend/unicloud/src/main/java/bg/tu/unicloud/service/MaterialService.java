@@ -13,6 +13,7 @@ import bg.tu.unicloud.repository.TagRepository;
 import bg.tu.unicloud.security.AuthenticatedUser;
 import bg.tu.unicloud.security.CurrentUserService;
 import bg.tu.unicloud.storage.FileValidationService;
+import bg.tu.unicloud.storage.PresignedDownload;
 import bg.tu.unicloud.storage.StorageService;
 import bg.tu.unicloud.storage.StoredFile;
 import lombok.Builder;
@@ -535,23 +536,18 @@ public class MaterialService {
         MaterialVersion materialVersion = materialVersionRepository.findByMaterialIdAndVersionNumber(materialId, targetVersion)
                 .orElseThrow(() -> new ResourceNotFoundException("Версия " + targetVersion + " на материала не е намерена."));
 
-        if (materialVersion.getFileUrl() != null &&
-                (materialVersion.getFileUrl().startsWith("http://") || materialVersion.getFileUrl().startsWith("https://"))) {
-            return DownloadFileResult.builder()
-                    .redirect(true)
-                    .redirectUrl(materialVersion.getFileUrl())
-                    .materialVersion(materialVersion)
-                    .build();
-        }
-
         String path = materialVersion.getStoragePath() != null
                 ? materialVersion.getStoragePath()
-                : materialVersion.getFileUrl();
-        Optional<String> downloadUrl = storageService.presignDownload(path);
+                : null;
+        if (path == null || path.isBlank()) {
+            throw new ResourceNotFoundException("Файлът няма достъпно съхранение в обектното хранилище.");
+        }
+
+        Optional<PresignedDownload> downloadUrl = storageService.presignDownload(path);
         if (downloadUrl.isPresent()) {
             return DownloadFileResult.builder()
                     .redirect(true)
-                    .redirectUrl(downloadUrl.get())
+                    .redirectUrl(downloadUrl.get().url())
                     .materialVersion(materialVersion)
                     .build();
         }
@@ -651,8 +647,8 @@ public class MaterialService {
             fileUrl = material.getVersions().stream()
                     .filter(v -> v.getVersionNumber() == material.getCurrentVersion())
                     .findFirst()
-                    .map(MaterialVersion::getFileUrl)
-                    .orElse(material.getVersions().get(0).getFileUrl());
+                    .map(v -> "/api/v1/materials/" + material.getId() + "/file?version=" + v.getVersionNumber())
+                    .orElse("/api/v1/materials/" + material.getId() + "/file");
         }
 
         return MaterialResponse.builder()
@@ -681,7 +677,10 @@ public class MaterialService {
                 .id(version.getId())
                 .materialId(version.getMaterial() != null ? version.getMaterial().getId() : null)
                 .versionNumber(version.getVersionNumber())
-                .fileUrl(version.getFileUrl())
+                .fileUrl(version.getMaterial() != null
+                        ? "/api/v1/materials/" + version.getMaterial().getId()
+                                + "/file?version=" + version.getVersionNumber()
+                        : null)
                 .fileName(version.getFileName())
                 .mimeType(version.getMimeType())
                 .fileSizeBytes(version.getFileSizeBytes())

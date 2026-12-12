@@ -151,7 +151,7 @@ public class MaterialController {
         return ResponseEntity.ok()
                 .contentType(MediaType.parseMediaType(mv.getMimeType()))
                 .header(HttpHeaders.CONTENT_DISPOSITION, "inline; filename=\"" + mv.getFileName() + "\"")
-                .cacheControl(CacheControl.maxAge(86400, TimeUnit.SECONDS).cachePublic())
+                .cacheControl(CacheControl.noStore())
                 .body(result.getResource());
     }
 }
