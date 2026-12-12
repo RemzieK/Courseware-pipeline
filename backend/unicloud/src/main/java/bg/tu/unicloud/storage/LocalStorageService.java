@@ -173,7 +173,7 @@ public class LocalStorageService implements StorageService {
     }
 
     @Override
-    public Optional<String> presignDownload(String storagePath) {
+    public Optional<PresignedDownload> presignDownload(String storagePath) {
         return Optional.empty();
     }
 
