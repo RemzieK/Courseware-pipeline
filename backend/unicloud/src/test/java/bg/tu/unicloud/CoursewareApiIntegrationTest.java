@@ -638,14 +638,14 @@ class CoursewareApiIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(header().string(HttpHeaders.CONTENT_TYPE, "application/pdf"))
                 .andExpect(header().string(HttpHeaders.CONTENT_DISPOSITION, containsString("lecture1.pdf")))
-                .andExpect(header().string(HttpHeaders.CACHE_CONTROL, containsString("max-age=86400")))
+                .andExpect(header().string(HttpHeaders.CACHE_CONTROL, containsString("no-store")))
                 .andExpect(content().bytes(v1Bytes));
 
         mockMvc.perform(get("/api/v1/materials/" + materialId + "/file").param("version", "2"))
                 .andExpect(status().isOk())
                 .andExpect(header().string(HttpHeaders.CONTENT_TYPE, "application/pdf"))
                 .andExpect(header().string(HttpHeaders.CONTENT_DISPOSITION, containsString("lecture1_v2.pdf")))
-                .andExpect(header().string(HttpHeaders.CACHE_CONTROL, containsString("max-age=86400")))
+                .andExpect(header().string(HttpHeaders.CACHE_CONTROL, containsString("no-store")))
                 .andExpect(content().bytes(v2Bytes));
 
         mockMvc.perform(get("/api/v1/materials/" + materialId + "/file"))

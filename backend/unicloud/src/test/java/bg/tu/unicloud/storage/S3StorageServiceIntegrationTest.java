@@ -89,7 +89,10 @@ class S3StorageServiceIntegrationTest {
                 HttpResponse.BodyHandlers.discarding());
         assertEquals(200, uploadResponse.statusCode());
 
-        String downloadUrl = storageService.presignDownload(uploadKey).orElseThrow();
+        PresignedDownload presignedDownload = storageService.presignDownload(uploadKey).orElseThrow();
+        assertTrue(presignedDownload.expiresAt().isAfter(Instant.now()));
+        assertTrue(presignedDownload.expiresAt().isBefore(Instant.now().plusSeconds(301)));
+        String downloadUrl = presignedDownload.url();
         HttpResponse<byte[]> downloadResponse = httpClient.send(
                 HttpRequest.newBuilder(URI.create(downloadUrl)).GET().build(),
                 HttpResponse.BodyHandlers.ofByteArray());
