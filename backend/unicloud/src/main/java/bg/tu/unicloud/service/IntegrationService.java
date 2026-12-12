@@ -43,7 +43,8 @@ public class IntegrationService {
         // parameter type inference quirk), so "no filter" is modelled as "since the epoch"
         // instead of passing a literal null down to the query.
         Instant effectiveUpdatedSince = updatedSince != null ? updatedSince : Instant.EPOCH;
-        Page<Material> materials = materialRepository.findAssignmentsWithFilters(courseOfferingId, effectiveUpdatedSince, pageable);
+        Page<Material> materials = materialRepository.findAssignmentsWithFilters(
+                        courseOfferingId, effectiveUpdatedSince, Instant.now(), pageable);
 
         List<AssignmentIntegrationResponse> dtos = materials.getContent().stream()
                 .map(this::mapToIntegrationResponse)

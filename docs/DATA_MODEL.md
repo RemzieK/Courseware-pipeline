@@ -256,6 +256,8 @@ erDiagram
 | `video_url` | `VARCHAR(1000)` | `NULL` | URL за видео (при тип `VIDEO_LINK`) |
 | `current_version` | `INT` | `NOT NULL DEFAULT 1` | Номер на актуалната версия |
 | `is_hidden` | `BOOLEAN` | `NOT NULL DEFAULT false` | Скрит ли е за студенти (US-05) |
+| `visibility_status` | `VARCHAR(20)` | `NOT NULL DEFAULT 'PUBLISHED', CHECK (visibility_status IN ('DRAFT', 'SCHEDULED', 'PUBLISHED'))` | UC-96: жизнен цикъл на видимостта |
+| `publish_at` | `TIMESTAMPTZ` | `NULL` | UC-96: дата за автоматично публикуване при `SCHEDULED` |
 | `processing_status` | `VARCHAR(20)` | `NOT NULL DEFAULT 'PUBLISHED', CHECK (processing_status IN ('UPLOADED', 'PROCESSING', 'PUBLISHED', 'REJECTED'))` | UC-74: статус на обработка на текущия файл. Материали без файл за обработка (видео връзки, чисти бележки) остават `PUBLISHED` веднага |
 | `extracted_text` | `TEXT` | `NULL` | UC-74: текст, извлечен от PDF (Apache PDFBox) при обработка — използва се от търсачката (UC-31) |
 | `processing_error` | `VARCHAR(500)` | `NULL` | UC-74: причина за `REJECTED`, ако обработката е неуспешна |

@@ -27,6 +27,7 @@ import org.springframework.web.multipart.MultipartFile;
 import java.util.*;
 import java.io.IOException;
 import java.io.InputStream;
+import java.time.Instant;
 
 @Slf4j
 @Service
@@ -95,6 +96,11 @@ public class MaterialService {
         Lesson lesson = lessonService.getLessonEntity(lessonId);
         courseService.checkCourseOwnership(lesson.getModule().getCourse());
 
+        MaterialVisibility visibility = request.getVisibilityStatus() != null
+                ? request.getVisibilityStatus()
+                : (Boolean.TRUE.equals(request.getHidden()) ? MaterialVisibility.DRAFT : MaterialVisibility.PUBLISHED);
+        validateVisibility(visibility, request.getPublishAt());
+
         if (file != null && !file.isEmpty()) {
             fileValidationService.validateFile(file);
         }
@@ -108,7 +114,9 @@ public class MaterialService {
                 .description(request.getDescription())
                 .videoUrl(request.getVideoUrl())
                 .currentVersion(1)
-                .hidden(Boolean.TRUE.equals(request.getHidden()))
+                .hidden(visibility != MaterialVisibility.PUBLISHED)
+                .visibilityStatus(visibility)
+                .publishAt(request.getPublishAt())
                 .tags(tags)
                 .build();
 
@@ -156,7 +164,7 @@ public class MaterialService {
 
         // "Published" to students (docs/API_CONTRACTS.md §5.4) requires both visibility
         // (not hidden) and a finished, successful processing pass (UC-74).
-        if (!saved.isHidden() && saved.getProcessingStatus() == ProcessingStatus.PUBLISHED) {
+        if (isEffectivelyPublished(saved) && saved.getProcessingStatus() == ProcessingStatus.PUBLISHED) {
             team4EventPublisher.recordMaterialPublished(saved);
         }
 
@@ -210,7 +218,7 @@ public class MaterialService {
         if (request.getStatus() == ProcessingStatus.REJECTED) {
             log.warn("UC-67: material processing rejected for materialId={}, version={}: {}",
                     materialId, versionNumber, request.getError());
-        } else if (!material.isHidden()) {
+        } else if (isEffectivelyPublished(material)) {
             team4EventPublisher.recordMaterialPublished(material);
         }
     }
@@ -230,6 +238,17 @@ public class MaterialService {
         Material material = getMaterialEntity(materialId);
         courseService.checkCourseOwnership(material.getLesson().getModule().getCourse());
 
+        if (request.getVisibilityStatus() != null && request.getPublishAt() == null
+                && request.getVisibilityStatus() == MaterialVisibility.SCHEDULED) {
+            throw new BadRequestException("publishAt е задължителна дата за статус SCHEDULED.");
+        }
+        if (request.getVisibilityStatus() != null) {
+            Instant publishAt = request.getPublishAt() != null
+                    ? request.getPublishAt()
+                    : material.getPublishAt();
+            validateVisibility(request.getVisibilityStatus(), publishAt);
+        }
+
         if (request.getTitle() != null && !request.getTitle().isBlank()) {
             material.setTitle(request.getTitle().trim());
         }
@@ -242,6 +261,21 @@ public class MaterialService {
         boolean wasHidden = material.isHidden();
         if (request.getHidden() != null) {
             material.setHidden(request.getHidden());
+            if (request.getVisibilityStatus() == null) {
+                material.setVisibilityStatus(request.getHidden()
+                        ? MaterialVisibility.DRAFT
+                        : MaterialVisibility.PUBLISHED);
+            }
+        }
+        if (request.getVisibilityStatus() != null) {
+            material.setVisibilityStatus(request.getVisibilityStatus());
+            material.setHidden(request.getVisibilityStatus() != MaterialVisibility.PUBLISHED);
+        }
+        if (request.getPublishAt() != null) {
+            material.setPublishAt(request.getPublishAt());
+        } else if (request.getVisibilityStatus() != null
+                && request.getVisibilityStatus() != MaterialVisibility.SCHEDULED) {
+            material.setPublishAt(null);
         }
         if (request.getTags() != null) {
             material.setTags(resolveTags(request.getTags()));
@@ -252,7 +286,8 @@ public class MaterialService {
 
         // Transition from hidden -> visible is also a "publish" (docs/API_CONTRACTS.md §5.4),
         // but only once UC-74 processing has actually finished successfully.
-        if (wasHidden && !updated.isHidden() && updated.getProcessingStatus() == ProcessingStatus.PUBLISHED) {
+        if (wasHidden && isEffectivelyPublished(updated)
+                && updated.getProcessingStatus() == ProcessingStatus.PUBLISHED) {
             team4EventPublisher.recordMaterialPublished(updated);
         }
 
@@ -545,8 +580,25 @@ public class MaterialService {
      */
     private boolean isRestrictedFromStudents(Material material) {
         return material.isHidden()
+                || !isEffectivelyPublished(material)
                 || material.getProcessingStatus() != ProcessingStatus.PUBLISHED
                 || material.getType() == MaterialType.ASSIGNMENT_TESTS;
+    }
+
+    private boolean isEffectivelyPublished(Material material) {
+        return material.isEffectivelyPublished(Instant.now())
+                && material.getType() != MaterialType.ASSIGNMENT_TESTS;
+    }
+
+    private void validateVisibility(MaterialVisibility visibility, Instant publishAt) {
+        if (visibility == MaterialVisibility.SCHEDULED) {
+            if (publishAt == null) {
+                throw new BadRequestException("publishAt е задължителна дата за статус SCHEDULED.");
+            }
+            if (!publishAt.isAfter(Instant.now())) {
+                throw new BadRequestException("publishAt трябва да е бъдеща дата.");
+            }
+        }
     }
 
     /** UC-76: Team 3's SERVICE token may read/download ASSIGNMENT and ASSIGNMENT_TESTS content only. */
@@ -616,6 +668,8 @@ public class MaterialService {
                 .fileUrl(fileUrl)
                 .videoUrl(material.getVideoUrl())
                 .hidden(material.isHidden())
+                .visibilityStatus(material.getVisibilityStatus())
+                .publishAt(material.getPublishAt())
                 .updatedAt(material.getUpdatedAt())
                 .processingStatus(material.getProcessingStatus())
                 .processingError(material.getProcessingError())

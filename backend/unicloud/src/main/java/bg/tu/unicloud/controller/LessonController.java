@@ -8,6 +8,7 @@ import bg.tu.unicloud.dto.MaterialCreateRequest;
 import bg.tu.unicloud.dto.MaterialResponse;
 import bg.tu.unicloud.exception.BadRequestException;
 import bg.tu.unicloud.model.MaterialType;
+import bg.tu.unicloud.model.MaterialVisibility;
 import bg.tu.unicloud.service.LessonService;
 import bg.tu.unicloud.service.MaterialService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -26,6 +27,7 @@ import org.springframework.web.multipart.MultipartFile;
 
 import java.util.List;
 import java.util.UUID;
+import java.time.Instant;
 import java.util.concurrent.TimeUnit;
 
 @RestController
@@ -107,7 +109,9 @@ public class LessonController {
             @RequestParam(value = "description", required = false) String description,
             @RequestParam(value = "videoUrl", required = false) String videoUrl,
             @RequestParam(value = "tags", required = false) List<String> tags,
-            @RequestParam(value = "hidden", required = false) Boolean hidden) {
+            @RequestParam(value = "hidden", required = false) Boolean hidden,
+            @RequestParam(value = "visibilityStatus", required = false) MaterialVisibility visibilityStatus,
+            @RequestParam(value = "publishAt", required = false) Instant publishAt) {
 
         MaterialCreateRequest request = requestPart;
         if (request == null) {
@@ -124,6 +128,8 @@ public class LessonController {
                     .videoUrl(videoUrl)
                     .tags(tags)
                     .hidden(hidden)
+                    .visibilityStatus(visibilityStatus)
+                    .publishAt(publishAt)
                     .build();
         }
 
