@@ -32,6 +32,7 @@ public class CourseService {
     private final CourseRepository courseRepository;
     private final UserRepository userRepository;
     private final CurrentUserService currentUserService;
+    private final StorageQuotaService storageQuotaService;
 
     private static final Set<String> ALLOWED_SORT_FIELDS = Set.of("id", "code", "title", "createdAt", "updatedAt");
 
@@ -134,9 +135,24 @@ public class CourseService {
     public void deleteCourse(UUID courseId) {
         Course course = getCourseEntity(courseId);
         checkCourseOwnership(course);
-
         courseRepository.delete(course);
         log.info("Course deleted: id={}, code={}", course.getId(), course.getCode());
+    }
+
+    @Transactional(readOnly = true)
+    public QuotaUsageResponse getCourseQuota(UUID courseId) {
+        Course course = getCourseEntity(courseId);
+        checkCourseOwnership(course);
+        return storageQuotaService.getCourseQuota(courseId);
+    }
+
+    @Transactional(readOnly = true)
+    public QuotaUsageResponse getCurrentTeacherQuota() {
+        User teacher = currentUserService.requireCurrentUserEntity();
+        if (teacher.getRole() != Role.TEACHER && teacher.getRole() != Role.ADMIN) {
+            throw new AccessForbiddenException("Квотата е достъпна само за преподаватели и администратори.");
+        }
+        return storageQuotaService.getTeacherQuota(teacher.getId());
     }
 
     @Transactional(readOnly = true)
