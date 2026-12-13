@@ -2041,6 +2041,7 @@ class CoursewareApiIntegrationTest {
                         .header("Authorization", "Bearer " + teacherToken))
                 .andExpect(status().isPayloadTooLarge())
                 .andExpect(jsonPath("$.status").value(413))
-                .andExpect(jsonPath("$.error").value("PAYLOAD_TOO_LARGE"));
+                .andExpect(jsonPath("$.error").value("PAYLOAD_TOO_LARGE"))
+                .andExpect(jsonPath("$.message").value(containsString("Използвано")));
     }
 }

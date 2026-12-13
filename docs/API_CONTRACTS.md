@@ -60,6 +60,8 @@
 | `POST /materials/{materialId}/versions` | собственик | нова версия на файла |
 | `POST /materials/{materialId}/upload-url` | собственик | кратковалиден подписан PUT адрес за качване директно в обектното хранилище |
 | `POST /materials/{materialId}/complete-upload` | собственик | проверка на качения обект и запис на нова версия |
+| `GET /courses/{courseId}/quota` | собственик, админ | използваното и оставащото място за курса |
+| `GET /courses/me/quota` | преподавател, админ | използваното и оставащото място за преподавателя |
 | `GET /materials/{materialId}/versions` | всички | история на версиите |
 | `GET /materials/{materialId}/file?version=N` | всички; служебният токен на Екип 3 – само за `ASSIGNMENT` | файлът (пренасочване към кратковалиден подписан адрес) |
 | `GET /search?q=&discipline=&teacher=&topic=&page=&size=` | всички | търсене (SE 1) |
@@ -92,7 +94,9 @@
 ```
 
 Типове материали: `NOTES` (конспект), `PRESENTATION`, `VIDEO_LINK`, `ASSIGNMENT` (условие на задача), `LITERATURE`.
-Позволени файлове: PDF, PPTX, DOCX, PNG, JPG; до 50 MB (решение на Security – UC-13).
+Позволени файлове: PDF, DOC/DOCX, PPT/PPTX, PNG, JPG/JPEG, MP4 и ZIP.
+Лимит на един файл: документи и презентации – 50 MB; видео – 100 MB; останалите типове – 50 MB.
+Подразбиращи се агрегирани квоти: 2 GB на курс и 5 GB на преподавател. Стойностите са конфигурируеми.
 
 ### Директно качване в обектното хранилище
 
@@ -103,7 +107,7 @@ POST /api/v1/materials/{materialId}/upload-url
 Authorization: Bearer <token>
 Content-Type: application/json
 
-{"fileName":"lecture.pdf","mimeType":"application/pdf"}
+{"fileName":"lecture.pdf","mimeType":"application/pdf","fileSizeBytes":204800}
 ```
 
 Отговорът съдържа `objectKey`, `uploadUrl` и `expiresAt`. Качи байтовете към
