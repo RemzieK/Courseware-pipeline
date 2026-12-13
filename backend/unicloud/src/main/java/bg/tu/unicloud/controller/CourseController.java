@@ -65,6 +65,20 @@ public class CourseController {
                 .body(response);
     }
 
+    @GetMapping("/{courseId}/quota")
+    @Operation(summary = "Използвана квота на курс",
+            description = "Изисква собственик на курса или администратор.")
+    public ResponseEntity<QuotaUsageResponse> getCourseQuota(@PathVariable UUID courseId) {
+        return ResponseEntity.ok(courseService.getCourseQuota(courseId));
+    }
+
+    @GetMapping("/me/quota")
+    @Operation(summary = "Използвана квота на текущия преподавател",
+            description = "Изисква роля TEACHER или ADMIN.")
+    public ResponseEntity<QuotaUsageResponse> getCurrentTeacherQuota() {
+        return ResponseEntity.ok(courseService.getCurrentTeacherQuota());
+    }
+
     @PostMapping
     @Operation(summary = "Създаване на нов курс (преподавател / админ)",
             description = "Изисква роля TEACHER или ADMIN. Кодът на курса трябва да е уникален.")
