@@ -36,3 +36,13 @@
 
 ## 4. Заключение
 Този модел гарантира изпълнението на изискванията за сигурност на MVP версията на UniCloud.
+---
+
+## 5. Threat Model za nove komponente i Rate Limiting (UC-64)
+Dopuna modela pretnji (STRIDE) za **bucket**, **CDN**, **funkciju** i **integracije** (uz napomenu o usaglasavanju detalja sa **UC-58**):
+
+- **Bucket (objektno skladistenje):** zastita pristupa privatnim objektima i ASSIGNMENT / ASSIGNMENT_TESTS fajlovima, kratkorocni potpisani URL-ovi, kontrola velicine i tipa fajla, enkripcija i audit logovi (Spoofing, Tampering, Information Disclosure, Denial of Service i Elevation of Privilege).
+- **CDN (kesiranje i isporuka):** Cache-Control pravila da osetljivi ili autentifikovani sadrzaji ne procure u deljeni kes, zastita od cache poisoning-a i Denial of Service ka origin serveru.
+- **Funkcija (serverless / edge / pozadinska obrada):** stroga provera identiteta i rola, validacija ulaza, tajne iskljucivo u secrets (bez curenja u logove) i ogranicenja trajanja i resursa protiv DoS.
+- **Integracije (Tim 3, Tim 4 i eksterni servisi):** HMAC-SHA256 potpis (X-UniCloud-Event-Id, X-UniCloud-Timestamp, X-UniCloud-Signature nad <timestamp>.<raw body>), vremenski prozor i SERVICE token ogranicen na ugovorene rute (GET /api/v1/integrations/assignments i fajlove zadataka).
+- **Rate limiting (HTTP 429):** na osnovu Nginx postavke iz Sedmice 1 (nginx/nginx.conf, nginx/nginx.prod.conf - trenutno bez aktivnog limit_req ili 429), prekomerni zahtevi se ogranicavaju uz povratni kod **429 (Too Many Requests)**, a tacne vrednosti limita i nove rute se dopunjuju po zavrsetku **UC-58**.
