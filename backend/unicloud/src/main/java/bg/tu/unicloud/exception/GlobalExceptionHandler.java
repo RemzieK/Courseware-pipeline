@@ -221,7 +221,20 @@ public class GlobalExceptionHandler {
         ErrorResponse response = ErrorResponse.builder()
                 .status(HttpStatus.PAYLOAD_TOO_LARGE.value())
                 .error("PAYLOAD_TOO_LARGE")
-                .message("Размерът на файла надвишава допустимия лимит от 50 MB.")
+                .message("Размерът на файла надвишава лимита за неговия тип.")
+                .path(request.getRequestURI())
+                .timestamp(Instant.now())
+                .build();
+
+        return ResponseEntity.status(HttpStatus.PAYLOAD_TOO_LARGE).body(response);
+    }
+
+    @ExceptionHandler(QuotaExceededException.class)
+    public ResponseEntity<ErrorResponse> handleQuotaExceeded(QuotaExceededException ex, HttpServletRequest request) {
+        ErrorResponse response = ErrorResponse.builder()
+                .status(HttpStatus.PAYLOAD_TOO_LARGE.value())
+                .error("PAYLOAD_TOO_LARGE")
+                .message(ex.getMessage())
                 .path(request.getRequestURI())
                 .timestamp(Instant.now())
                 .build();

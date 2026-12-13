@@ -17,7 +17,7 @@ import java.util.Set;
 @Service
 public class FileValidationService {
 
-    public static final long MAX_FILE_SIZE = 50 * 1024 * 1024L; // 50 MB
+    public static final long MAX_FILE_SIZE = 100 * 1024 * 1024L; // 100 MB maximum configured category
 
     private static final Set<String> ALLOWED_EXTENSIONS = Set.of(
             "pdf", "pptx", "ppt", "docx", "doc", "png", "jpg", "jpeg", "mp4", "zip"
@@ -47,15 +47,20 @@ public class FileValidationService {
             throw new BadRequestException("Файлът не може да бъде празен.");
         }
 
-        if (fileSize > MAX_FILE_SIZE) {
-            throw new MaxUploadSizeExceededException(MAX_FILE_SIZE);
-        }
-
         if (originalFilename == null || !originalFilename.contains(".")) {
             throw new UnsupportedFileTypeException("Файлът няма разширение или валидно име.");
         }
 
         String extension = extractExtension(originalFilename);
+
+        long typeLimit = switch (extension) {
+            case "ppt", "pptx", "pdf", "doc", "docx", "png", "jpg", "jpeg", "zip" -> 50 * 1024 * 1024L;
+            case "mp4" -> 100 * 1024 * 1024L;
+            default -> 50 * 1024 * 1024L;
+        };
+        if (fileSize > typeLimit) {
+            throw new MaxUploadSizeExceededException(typeLimit);
+        }
 
         if (PROHIBITED_EXTENSIONS.contains(extension)) {
             throw new UnsupportedFileTypeException("Качването на изпълними файлове и скриптове (" + extension + ") е строго забранено.");

@@ -44,6 +44,7 @@ public class MaterialService {
     private final CurrentUserService currentUserService;
     private final StorageService storageService;
     private final FileValidationService fileValidationService;
+    private final StorageQuotaService storageQuotaService;
     private final Team4EventPublisher team4EventPublisher;
     private final Team3NotificationPublisher team3NotificationPublisher;
 
@@ -97,7 +98,8 @@ public class MaterialService {
     @Transactional
     public MaterialResponse createMaterial(UUID lessonId, MaterialCreateRequest request, MultipartFile file) {
         Lesson lesson = lessonService.getLessonEntity(lessonId);
-        courseService.checkCourseOwnership(lesson.getModule().getCourse());
+        Course course = lesson.getModule().getCourse();
+        courseService.checkCourseOwnership(course);
 
         MaterialVisibility visibility = request.getVisibilityStatus() != null
                 ? request.getVisibilityStatus()
@@ -105,7 +107,14 @@ public class MaterialService {
         validateVisibility(visibility, request.getPublishAt());
 
         if (file != null && !file.isEmpty()) {
+            storageQuotaService.validateUpload(course, file.getOriginalFilename(), file.getSize());
             fileValidationService.validateFile(file);
+        } else if (request.getFileUrl() != null && !request.getFileUrl().isBlank()) {
+            Long fileSize = request.getFileSizeBytes();
+            if (fileSize == null || fileSize <= 0) {
+                throw new BadRequestException("Размерът на файла е задължителен при URL-базирано качване.");
+            }
+            storageQuotaService.validateUpload(course, request.getFileName(), fileSize);
         }
 
         Set<Tag> tags = resolveTags(request.getTags());
@@ -304,7 +313,9 @@ public class MaterialService {
     public MaterialVersionResponse addVersion(UUID materialId, MaterialVersionCreateRequest request) {
         Material material = materialRepository.findByIdForUpdate(materialId)
             .orElseThrow(() -> new ResourceNotFoundException("Материалът с ID " + materialId + " не е намерен."));
-        courseService.checkCourseOwnership(material.getLesson().getModule().getCourse());
+        Course course = material.getLesson().getModule().getCourse();
+        courseService.checkCourseOwnership(course);
+        storageQuotaService.validateUpload(course, request.getFileName(), request.getFileSizeBytes());
 
         User uploader = currentUserService.requireCurrentUserEntity();
         int newVersionNumber = material.getCurrentVersion() + 1;
@@ -336,8 +347,10 @@ public class MaterialService {
     public MaterialVersionResponse addVersion(UUID materialId, MultipartFile file) {
         Material material = materialRepository.findByIdForUpdate(materialId)
             .orElseThrow(() -> new ResourceNotFoundException("Материалът с ID " + materialId + " не е намерен."));
-        courseService.checkCourseOwnership(material.getLesson().getModule().getCourse());
+        Course course = material.getLesson().getModule().getCourse();
+        courseService.checkCourseOwnership(course);
 
+        storageQuotaService.validateUpload(course, file.getOriginalFilename(), file.getSize());
         fileValidationService.validateFile(file);
 
         User uploader = currentUserService.requireCurrentUserEntity();
@@ -375,7 +388,8 @@ public class MaterialService {
     @Transactional(readOnly = true)
     public PresignedUploadResponse createPresignedUpload(UUID materialId, PresignedUploadRequest request) {
         Material material = getMaterialEntity(materialId);
-        courseService.checkCourseOwnership(material.getLesson().getModule().getCourse());
+        Course course = material.getLesson().getModule().getCourse();
+        courseService.checkCourseOwnership(course);
 
         String fileName = sanitizeFileName(request.getFileName());
         String expectedMimeType = fileValidationService.resolveMimeType(fileName);
@@ -383,6 +397,8 @@ public class MaterialService {
         if (!expectedMimeType.equalsIgnoreCase(mimeType)) {
             throw new BadRequestException("MIME типът не съвпада с разширението на файла.");
         }
+        storageQuotaService.validateUpload(course, fileName,
+                request.getFileSizeBytes() != null ? request.getFileSizeBytes() : 0L);
 
         int versionNumber = nextFileVersion(material);
         String objectKey = "materials/" + materialId + "/v" + versionNumber + "/"
@@ -396,7 +412,8 @@ public class MaterialService {
     public MaterialVersionResponse completePresignedUpload(UUID materialId, CompleteUploadRequest request) {
         Material material = materialRepository.findByIdForUpdate(materialId)
             .orElseThrow(() -> new ResourceNotFoundException("Материалът с ID " + materialId + " не е намерен."));
-        courseService.checkCourseOwnership(material.getLesson().getModule().getCourse());
+        Course course = material.getLesson().getModule().getCourse();
+        courseService.checkCourseOwnership(course);
 
         String fileName = sanitizeFileName(request.getFileName());
         String mimeType = request.getMimeType().trim();
@@ -416,12 +433,14 @@ public class MaterialService {
 
         StoredFile stored = storageService.inspectUploaded(key, fileName)
                 .orElseThrow(() -> new BadRequestException("Потвърждаването изисква S3-съвместимо хранилище."));
-        if (stored.getFileSizeBytes() <= 0 || stored.getFileSizeBytes() > FileValidationService.MAX_FILE_SIZE) {
-            throw new BadRequestException("Размерът на качения файл е невалиден или надвишава 50 MB.");
+        if (stored.getFileSizeBytes() <= 0) {
+            throw new BadRequestException("Размерът на качения файл е невалиден.");
         }
         if (!mimeType.equalsIgnoreCase(stored.getMimeType())) {
             throw new BadRequestException("MIME типът на качения обект не съвпада със заявения.");
         }
+
+        storageQuotaService.validateUpload(course, fileName, stored.getFileSizeBytes());
 
         try (InputStream input = storageService.loadAsResource(key).getInputStream()) {
             fileValidationService.validateFile(fileName, stored.getFileSizeBytes(), input);

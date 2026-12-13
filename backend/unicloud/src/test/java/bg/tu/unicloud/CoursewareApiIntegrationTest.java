@@ -423,6 +423,7 @@ class CoursewareApiIntegrationTest {
                 .fileUrl("https://storage.unicloud.tu-sofia.bg/files/notes.pdf")
                 .fileName("notes.pdf")
                 .mimeType("application/pdf")
+                .fileSizeBytes(1024L)
                 .hidden(false)
                 .build();
 
@@ -975,6 +976,7 @@ class CoursewareApiIntegrationTest {
                 .fileUrl("https://storage.unicloud.tu-sofia.bg/files/idor-notes.pdf")
                 .fileName("idor-notes.pdf")
                 .mimeType("application/pdf")
+                .fileSizeBytes(1024L)
                 .hidden(false)
                 .build();
 
@@ -1230,6 +1232,7 @@ class CoursewareApiIntegrationTest {
                 .fileUrl("https://storage.unicloud.tu-sofia.bg/files/team4-notes.pdf")
                 .fileName("team4-notes.pdf")
                 .mimeType("application/pdf")
+                .fileSizeBytes(1024L)
                 .hidden(false)
                 .build();
 
@@ -1481,6 +1484,7 @@ class CoursewareApiIntegrationTest {
                 .fileUrl("https://storage.unicloud.tu-sofia.bg/files/hidden.pdf")
                 .fileName("hidden.pdf")
                 .mimeType("application/pdf")
+                .fileSizeBytes(1024L)
                 .hidden(true)
                 .build();
         UUID hiddenLessonId = fixture.lessonId();
@@ -1557,6 +1561,7 @@ class CoursewareApiIntegrationTest {
                 .fileUrl("https://storage.unicloud.tu-sofia.bg/files/" + codePrefix.toLowerCase() + "-notes.pdf")
                 .fileName(codePrefix.toLowerCase() + "-notes.pdf")
                 .mimeType("application/pdf")
+                .fileSizeBytes(1024L)
                 .hidden(false)
                 .build();
         String materialJson = mockMvc.perform(post("/api/v1/lessons/" + lessonId + "/materials")
@@ -1654,6 +1659,7 @@ class CoursewareApiIntegrationTest {
                 .fileUrl("https://storage.unicloud.tu-sofia.bg/files/uc76-task.pdf")
                 .fileName("uc76-task.pdf")
                 .mimeType("application/pdf")
+                .fileSizeBytes(1024L)
                 .hidden(false)
                 .build();
         String assignmentJson = mockMvc.perform(post("/api/v1/lessons/" + lessonId + "/materials")
@@ -1786,6 +1792,7 @@ class CoursewareApiIntegrationTest {
                 .fileUrl("https://storage.unicloud.tu-sofia.bg/files/ownership-notes.pdf")
                 .fileName("ownership-notes.pdf")
                 .mimeType("application/pdf")
+                .fileSizeBytes(1024L)
                 .hidden(false)
                 .build();
 
@@ -1826,6 +1833,7 @@ class CoursewareApiIntegrationTest {
                 .fileUrl("https://storage.unicloud.tu-sofia.bg/files/hijack.pdf")
                 .fileName("hijack.pdf")
                 .mimeType("application/pdf")
+                .fileSizeBytes(1024L)
                 .build();
         mockMvc.perform(post("/api/v1/lessons/" + lessonId + "/materials")
                         .header("Authorization", "Bearer " + teacher2Token)
@@ -1928,6 +1936,7 @@ class CoursewareApiIntegrationTest {
                 .fileUrl("https://storage.unicloud.tu-sofia.bg/files/method-notes.pdf")
                 .fileName("method-notes.pdf")
                 .mimeType("application/pdf")
+                .fileSizeBytes(1024L)
                 .build();
         String materialJson = mockMvc.perform(post("/api/v1/lessons/" + lessonId + "/materials")
                         .header("Authorization", "Bearer " + teacherToken)
@@ -2041,6 +2050,7 @@ class CoursewareApiIntegrationTest {
                         .header("Authorization", "Bearer " + teacherToken))
                 .andExpect(status().isPayloadTooLarge())
                 .andExpect(jsonPath("$.status").value(413))
-                .andExpect(jsonPath("$.error").value("PAYLOAD_TOO_LARGE"));
+                .andExpect(jsonPath("$.error").value("PAYLOAD_TOO_LARGE"))
+                .andExpect(jsonPath("$.message").value(containsString("Използвано")));
     }
 }
