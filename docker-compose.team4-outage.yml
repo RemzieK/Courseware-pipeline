@@ -1,0 +1,19 @@
+# UC-107: override за docker-compose.yml, който прави Екип 4 изрично недостъпен (DNS, никога
+# не отговаря), независимо дали placeholder адресът в application.properties някога стане
+# достижим. Използване заедно с профила "demo" (докато Екип 4 обяви истинския си адрес):
+#   docker compose -f docker-compose.yml -f docker-compose.k6.yml -f docker-compose.team4-outage.yml up -d --build
+# Виж scripts/run-team4-outage-scenario.sh за пълния автоматизиран поток.
+#
+# Трите backend инстанции всяка опитва да достигне Екип 4 (UC-104 dispatcher-ът работи
+# независимо във всяка), затова трите получават override-а.
+x-team4-outage: &team4-outage
+  environment:
+    TEAM4_WEBHOOK_URL: http://team4-is-stopped.invalid:1/webhook
+
+services:
+  backend1:
+    <<: *team4-outage
+  backend2:
+    <<: *team4-outage
+  backend3:
+    <<: *team4-outage
