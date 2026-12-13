@@ -88,7 +88,7 @@ public class IntegrationService {
 
         if (m.getVersions() != null && !m.getVersions().isEmpty()) {
             MaterialVersion latest = m.getVersions().get(0);
-            fileUrl = latest.getFileUrl();
+            fileUrl = "/api/v1/materials/" + m.getId() + "/file?version=" + latest.getVersionNumber();
             sha256 = latest.getFileHash();
         }
 
@@ -119,7 +119,7 @@ public class IntegrationService {
 
         if (t.getVersions() != null && !t.getVersions().isEmpty()) {
             MaterialVersion latest = t.getVersions().get(0);
-            fileUrl = latest.getFileUrl();
+            fileUrl = "/api/v1/materials/" + t.getId() + "/file?version=" + latest.getVersionNumber();
             sha256 = latest.getFileHash();
         }
 

@@ -47,8 +47,8 @@ public class S3StorageService implements StorageService {
             FileValidationService fileValidationService,
             @Value("${storage.s3.bucket:unicloud}") String bucket,
             @Value("${storage.s3.presigned-url-ttl-seconds:300}") long urlTtlSeconds) {
-        if (urlTtlSeconds < 1 || urlTtlSeconds > 604800) {
-            throw new IllegalArgumentException("S3 presigned URL TTL must be between 1 and 604800 seconds.");
+        if (urlTtlSeconds < 1 || urlTtlSeconds > 300) {
+            throw new IllegalArgumentException("S3 presigned URL TTL must be between 1 and 300 seconds.");
         }
         this.s3Client = s3Client;
         this.presigner = presigner;
@@ -117,14 +117,16 @@ public class S3StorageService implements StorageService {
     }
 
     @Override
-    public Optional<String> presignDownload(String storagePath) {
+    public Optional<PresignedDownload> presignDownload(String storagePath) {
         String key = requireObjectKey(storagePath);
         var request = GetObjectRequest.builder().bucket(bucket).key(key).build();
         var presignRequest = GetObjectPresignRequest.builder()
                 .signatureDuration(urlTtl)
                 .getObjectRequest(request)
                 .build();
-        return Optional.of(presigner.presignGetObject(presignRequest).url().toString());
+        return Optional.of(new PresignedDownload(
+                presigner.presignGetObject(presignRequest).url().toString(),
+                Instant.now().plus(urlTtl)));
     }
 
     @Override

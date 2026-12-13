@@ -9,7 +9,7 @@ public interface StorageService {
     StoredFile store(MultipartFile file, String subDirectory);
     Resource loadAsResource(String storagePath);
     void delete(String storagePath);
-    Optional<String> presignDownload(String storagePath);
+    Optional<PresignedDownload> presignDownload(String storagePath);
     Optional<PresignedUpload> presignUpload(String storagePath, String mimeType);
     Optional<StoredFile> inspectUploaded(String storagePath, String fileName);
 }

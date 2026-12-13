@@ -22,7 +22,7 @@ jobs:
           cache: maven
       - name: Backend build and tests
         if: hashFiles('backend/unicloud/pom.xml') != ''
-        run: mvn -B verify
+        run: ./mvnw -B verify
         working-directory: backend/unicloud
 
       - uses: actions/setup-node@v4
