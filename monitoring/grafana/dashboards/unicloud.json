@@ -366,6 +366,167 @@
           "mode": "multi"
         }
       }
+    },
+    {
+      "id": 7,
+      "type": "stat",
+      "title": "Origin requests eligible for CDN caching",
+      "description": "UC-108 (docs/FINOPS.md §4): share of material downloads for content that's supposed to be cacheable (published, not hidden/draft/exam) but still reached our origin. The backend never sees a real CDN cache HIT at all, so this isn't the true edge hit ratio - combine with Cloudflare's own analytics for that. A number stuck near 100% here means caching isn't offloading anything right now.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 21,
+        "w": 6,
+        "h": 5
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "(sum(increase(origin_requests_total{cacheable=\"true\"}[$__range])) or vector(0)) / (sum(increase(origin_requests_total[$__range])) or vector(1))",
+          "legendFormat": "",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 0.1
+              }
+            ]
+          },
+          "mappings": [],
+          "color": {
+            "mode": "thresholds"
+          },
+          "decimals": 1
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "background",
+        "graphMode": "none",
+        "textMode": "auto"
+      }
+    },
+    {
+      "id": 8,
+      "type": "timeseries",
+      "title": "Origin requests by cacheability",
+      "description": "UC-108: material downloads served by the origin, split by whether the content is supposed to be cacheable. The cacheable series is the CDN-offload opportunity; the non-cacheable series (hidden/draft/exam materials) is expected to stay at origin always.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 6,
+        "y": 21,
+        "w": 18,
+        "h": 8
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (cacheable) (rate(origin_requests_total[5m]))",
+          "legendFormat": "cacheable={{cacheable}}",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps",
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 15,
+            "stacking": {
+              "mode": "normal"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      }
+    },
+    {
+      "id": 9,
+      "type": "timeseries",
+      "title": "Material traffic by type",
+      "description": "UC-108 (docs/FINOPS.md §3): outbound bytes served per material type (NOTES/PRESENTATION/VIDEO_LINK/ASSIGNMENT/LITERATURE), same grain as the PDF/PPTX/video split FINOPS.md's own cost model uses.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 29,
+        "w": 24,
+        "h": 8
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (material_type) (rate(material_traffic_bytes_total[5m]))",
+          "legendFormat": "{{material_type}}",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "Bps",
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 15,
+            "stacking": {
+              "mode": "normal"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      }
     }
   ]
 }

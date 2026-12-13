@@ -8,6 +8,7 @@ import bg.tu.unicloud.exception.ResourceNotFoundException;
 import bg.tu.unicloud.integration.Team3NotificationPublisher;
 import bg.tu.unicloud.integration.Team4EventPublisher;
 import bg.tu.unicloud.model.*;
+import bg.tu.unicloud.observability.MaterialTrafficMetrics;
 import bg.tu.unicloud.repository.MaterialRepository;
 import bg.tu.unicloud.repository.MaterialVersionRepository;
 import bg.tu.unicloud.repository.TagRepository;
@@ -47,6 +48,7 @@ public class MaterialService {
     private final StorageQuotaService storageQuotaService;
     private final Team4EventPublisher team4EventPublisher;
     private final Team3NotificationPublisher team3NotificationPublisher;
+    private final MaterialTrafficMetrics materialTrafficMetrics;
 
     @Value
     @Builder
@@ -566,6 +568,14 @@ public class MaterialService {
         if (path == null || path.isBlank()) {
             throw new ResourceNotFoundException("Файлът няма достъпно съхранение в обектното хранилище.");
         }
+
+        // UC-108 (docs/FINOPS.md §4): "cacheable" here means publicly servable by policy
+        // (published, not hidden/draft/exam) - exactly the population that's SUPPOSED to be
+        // offloadable to the CDN, regardless of whatever Cache-Control header this particular
+        // response ends up carrying. Recorded only once we know the download will actually
+        // succeed, so a 404 never counts as served traffic.
+        materialTrafficMetrics.recordDownload(
+                material.getType(), !isRestrictedFromStudents(material), materialVersion.getFileSizeBytes());
 
         Optional<PresignedDownload> downloadUrl = storageService.presignDownload(path);
         if (downloadUrl.isPresent()) {
