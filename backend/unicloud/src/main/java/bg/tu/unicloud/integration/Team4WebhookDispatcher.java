@@ -2,6 +2,8 @@ package bg.tu.unicloud.integration;
 
 import bg.tu.unicloud.model.IntegrationEvent;
 import bg.tu.unicloud.model.IntegrationEventStatus;
+import bg.tu.unicloud.observability.PartnerMetrics;
+import bg.tu.unicloud.observability.TraceHeaderPropagator;
 import bg.tu.unicloud.repository.IntegrationEventRepository;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -56,6 +58,10 @@ import java.util.function.Supplier;
  * ever held open while waiting on Team 4 - that was the actual cause of the Week 3 incident
  * (docs/POSTMORTEM-week3.md, incident 2): a slow partner tied up a DB connection long enough to
  * starve unrelated requests like PDF downloads.
+ * <p>
+ * UC-106: each attempt carries whatever {@code traceparent} is current (see
+ * {@link Team4DispatchScheduler}, which gives each dispatch cycle its own span) and its
+ * duration/outcome is recorded under {@code partner.requests}.
  */
 @Slf4j
 @Service
@@ -76,6 +82,8 @@ public class Team4WebhookDispatcher {
     private final SecretKeySpec signingKey;
     private final ThreadPoolBulkhead bulkhead;
     private final CircuitBreaker circuitBreaker;
+    private final TraceHeaderPropagator traceHeaderPropagator;
+    private final PartnerMetrics partnerMetrics;
 
     public Team4WebhookDispatcher(
             IntegrationEventRepository integrationEventRepository,
@@ -83,13 +91,17 @@ public class Team4WebhookDispatcher {
             @Value("${integrations.team4.webhook-url}") String webhookUrl,
             @Value("${integrations.team4.signing-secret}") String signingSecret,
             ThreadPoolBulkheadRegistry bulkheadRegistry,
-            CircuitBreakerRegistry circuitBreakerRegistry) {
+            CircuitBreakerRegistry circuitBreakerRegistry,
+            TraceHeaderPropagator traceHeaderPropagator,
+            PartnerMetrics partnerMetrics) {
         this.integrationEventRepository = integrationEventRepository;
         this.objectMapper = objectMapper;
         this.webhookUrl = webhookUrl;
         this.signingKey = new SecretKeySpec(signingSecret.getBytes(StandardCharsets.UTF_8), HMAC_ALGORITHM);
         this.bulkhead = bulkheadRegistry.bulkhead(RESILIENCE_INSTANCE);
         this.circuitBreaker = circuitBreakerRegistry.circuitBreaker(RESILIENCE_INSTANCE);
+        this.traceHeaderPropagator = traceHeaderPropagator;
+        this.partnerMetrics = partnerMetrics;
 
         SimpleClientHttpRequestFactory requestFactory = new SimpleClientHttpRequestFactory();
         requestFactory.setConnectTimeout(3_000);
@@ -136,8 +148,16 @@ public class Team4WebhookDispatcher {
         // Must THROW on failure, not just return a "failed" value - the circuit breaker only
         // ever counts an outcome as a failure when the decorated stage completes exceptionally.
         Supplier<Void> call = () -> {
-            attemptDelivery(event);
-            return null;
+            try {
+                return partnerMetrics.timed("team4", () -> {
+                    attemptDelivery(event);
+                    return null;
+                });
+            } catch (RuntimeException e) {
+                throw e;
+            } catch (Exception e) {
+                throw new Team4DeliveryException(e.getMessage(), e);
+            }
         };
         Supplier<CompletionStage<Void>> decorated =
                 CircuitBreaker.decorateCompletionStage(circuitBreaker, ThreadPoolBulkhead.decorateSupplier(bulkhead, call));
@@ -172,6 +192,7 @@ public class Team4WebhookDispatcher {
                     .header("X-UniCloud-Event-Id", event.getEventId().toString())
                     .header("X-UniCloud-Timestamp", String.valueOf(timestampSeconds))
                     .header("X-UniCloud-Signature", "sha256=" + signature)
+                    .headers(h -> traceHeaderPropagator.currentTraceHeaders().forEach(h::add))
                     .body(body)
                     .retrieve()
                     .toBodilessEntity();

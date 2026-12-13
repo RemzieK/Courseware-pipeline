@@ -2,6 +2,8 @@ package bg.tu.unicloud.integration;
 
 import bg.tu.unicloud.model.Team3NotificationEvent;
 import bg.tu.unicloud.model.Team3NotificationStatus;
+import bg.tu.unicloud.observability.PartnerMetrics;
+import bg.tu.unicloud.observability.TraceHeaderPropagator;
 import bg.tu.unicloud.repository.Team3NotificationEventRepository;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
@@ -42,16 +44,22 @@ public class Team3NotificationDispatcher {
     private final ObjectMapper objectMapper;
     private final RestClient restClient;
     private final String webhookUrl;
+    private final TraceHeaderPropagator traceHeaderPropagator;
+    private final PartnerMetrics partnerMetrics;
 
     public Team3NotificationDispatcher(
             Team3NotificationEventRepository team3NotificationEventRepository,
             Team3ResilienceService team3ResilienceService,
             ObjectMapper objectMapper,
-            @Value("${integrations.team3.webhook-url}") String webhookUrl) {
+            @Value("${integrations.team3.webhook-url}") String webhookUrl,
+            TraceHeaderPropagator traceHeaderPropagator,
+            PartnerMetrics partnerMetrics) {
         this.team3NotificationEventRepository = team3NotificationEventRepository;
         this.team3ResilienceService = team3ResilienceService;
         this.objectMapper = objectMapper;
         this.webhookUrl = webhookUrl;
+        this.traceHeaderPropagator = traceHeaderPropagator;
+        this.partnerMetrics = partnerMetrics;
 
         SimpleClientHttpRequestFactory requestFactory = new SimpleClientHttpRequestFactory();
         requestFactory.setConnectTimeout(3_000);
@@ -80,7 +88,7 @@ public class Team3NotificationDispatcher {
 
     private boolean dispatchOne(Team3NotificationEvent event) {
         try {
-            team3ResilienceService.execute(() -> sendNotification(event));
+            partnerMetrics.timed("team3", () -> team3ResilienceService.execute(() -> sendNotification(event)));
             event.setStatus(Team3NotificationStatus.DELIVERED);
             event.setDeliveredAt(Instant.now());
             event.setLastError(null);
@@ -117,6 +125,7 @@ public class Team3NotificationDispatcher {
         ResponseEntity<Void> response = restClient.post()
                 .uri(webhookUrl)
                 .header(HttpHeaders.CONTENT_TYPE, MediaType.APPLICATION_JSON_VALUE)
+                .headers(h -> traceHeaderPropagator.currentTraceHeaders().forEach(h::add))
                 .body(json)
                 .retrieve()
                 .toBodilessEntity();

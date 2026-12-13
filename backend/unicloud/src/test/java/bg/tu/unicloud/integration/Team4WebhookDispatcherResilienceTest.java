@@ -3,6 +3,8 @@ package bg.tu.unicloud.integration;
 import bg.tu.unicloud.model.IntegrationEvent;
 import bg.tu.unicloud.model.IntegrationEventStatus;
 import bg.tu.unicloud.model.IntegrationEventType;
+import bg.tu.unicloud.observability.PartnerMetrics;
+import bg.tu.unicloud.observability.TraceHeaderPropagator;
 import bg.tu.unicloud.repository.IntegrationEventRepository;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sun.net.httpserver.HttpExchange;
@@ -11,6 +13,7 @@ import io.github.resilience4j.bulkhead.ThreadPoolBulkheadConfig;
 import io.github.resilience4j.bulkhead.ThreadPoolBulkheadRegistry;
 import io.github.resilience4j.circuitbreaker.CircuitBreakerConfig;
 import io.github.resilience4j.circuitbreaker.CircuitBreakerRegistry;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.data.domain.Page;
@@ -21,6 +24,7 @@ import java.net.InetSocketAddress;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -89,7 +93,8 @@ class Team4WebhookDispatcherResilienceTest {
                         .build());
 
         Team4WebhookDispatcher dispatcher = new Team4WebhookDispatcher(
-                repository, OBJECT_MAPPER, serverUrl(), SIGNING_SECRET, bulkheadRegistry, circuitBreakerRegistry);
+                repository, OBJECT_MAPPER, serverUrl(), SIGNING_SECRET, bulkheadRegistry, circuitBreakerRegistry,
+                noopTracePropagator(), new PartnerMetrics(new SimpleMeterRegistry()));
 
         int delivered = dispatcher.dispatchPendingEvents();
 
@@ -130,7 +135,8 @@ class Team4WebhookDispatcherResilienceTest {
                         .build());
 
         Team4WebhookDispatcher dispatcher = new Team4WebhookDispatcher(
-                repository, OBJECT_MAPPER, serverUrl(), SIGNING_SECRET, bulkheadRegistry, circuitBreakerRegistry);
+                repository, OBJECT_MAPPER, serverUrl(), SIGNING_SECRET, bulkheadRegistry, circuitBreakerRegistry,
+                noopTracePropagator(), new PartnerMetrics(new SimpleMeterRegistry()));
 
         for (int i = 0; i < events.size(); i++) {
             assertThat(dispatcher.dispatchPendingEvents()).isZero();
@@ -153,6 +159,12 @@ class Team4WebhookDispatcherResilienceTest {
     }
 
     private final AtomicInteger requestCountIndex = new AtomicInteger(0);
+
+    private static TraceHeaderPropagator noopTracePropagator() {
+        TraceHeaderPropagator propagator = mock(TraceHeaderPropagator.class);
+        when(propagator.currentTraceHeaders()).thenReturn(Map.of());
+        return propagator;
+    }
 
     private static IntegrationEvent fixtureEvent() {
         return IntegrationEvent.builder()

@@ -74,6 +74,20 @@
 			<artifactId>micrometer-registry-prometheus</artifactId>
 		</dependency>
 		<dependency>
+			<!-- UC-106: OpenTelemetry tracing - traceparent propagation to Teams 1/3/4 and
+			     trace/span correlation in logs (docs/ADR-002-resilience.md §6, UC-89). Pulls in
+			     the Micrometer OTel bridge, the OTel SDK, and the OTLP exporter together - Boot
+			     4's tracing autoconfiguration (spring-boot-micrometer-tracing-opentelemetry)
+			     lives outside spring-boot-starter-actuator and needs this starter explicitly. -->
+			<groupId>org.springframework.boot</groupId>
+			<artifactId>spring-boot-starter-opentelemetry</artifactId>
+		</dependency>
+		<dependency>
+			<groupId>io.micrometer</groupId>
+			<artifactId>micrometer-tracing-test</artifactId>
+			<scope>test</scope>
+		</dependency>
+		<dependency>
 			<groupId>org.springframework.boot</groupId>
 			<artifactId>spring-boot-starter-data-jpa</artifactId>
 		</dependency>

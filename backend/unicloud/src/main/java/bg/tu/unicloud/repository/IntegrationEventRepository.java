@@ -34,6 +34,8 @@ public interface IntegrationEventRepository extends JpaRepository<IntegrationEve
 
     List<IntegrationEvent> findByStatus(IntegrationEventStatus status);
 
+    long countByStatus(IntegrationEventStatus status);
+
     boolean existsByUserAliasAndMaterialIdAndEventTypeAndOccurredAtAfter(
             String userAlias, UUID materialId, IntegrationEventType eventType, Instant after);
 }

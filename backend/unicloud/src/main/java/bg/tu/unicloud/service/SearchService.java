@@ -8,6 +8,8 @@ import bg.tu.unicloud.repository.CourseRepository;
 import bg.tu.unicloud.repository.MaterialRepository;
 import bg.tu.unicloud.search.SearchSpecification;
 import bg.tu.unicloud.util.PaginationUtils;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.Timer;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
@@ -28,6 +30,7 @@ public class SearchService {
 
         private final CourseRepository courseRepository;
         private final MaterialRepository materialRepository;
+        private final MeterRegistry meterRegistry;
 
         private static final Set<String> ALLOWED_SORT_FIELDS = Set.of("id", "title", "createdAt");
 
@@ -55,6 +58,22 @@ public class SearchService {
          */
         @Transactional(readOnly = true)
         public PagedResponse<SearchResultDto> search(String q, String discipline, String teacher, String topic,
+                        Integer page, Integer size, String sort) {
+                // UC-106: "време за търсене (хистограма)" - a dedicated, named metric (distinct
+                // from the generic http.server.requests timer) so the dashboard (UC-89) can graph
+                // search latency specifically, including its p95.
+                Timer.Sample sample = Timer.start(meterRegistry);
+                try {
+                        return doSearch(q, discipline, teacher, topic, page, size, sort);
+                } finally {
+                        sample.stop(Timer.builder("search.duration")
+                                        .description("Duration of a catalog search request")
+                                        .publishPercentileHistogram()
+                                        .register(meterRegistry));
+                }
+        }
+
+        private PagedResponse<SearchResultDto> doSearch(String q, String discipline, String teacher, String topic,
                         Integer page, Integer size, String sort) {
                 Pageable pageable = PaginationUtils.createPageable(
                                 page, size, sort, ALLOWED_SORT_FIELDS, "id", Sort.Direction.ASC);
