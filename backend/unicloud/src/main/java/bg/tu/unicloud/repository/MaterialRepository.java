@@ -129,6 +129,7 @@ public interface MaterialRepository extends JpaRepository<Material, UUID>, JpaSp
                         JOIN l.module mod
                         JOIN mod.course c
                         WHERE c.externalCourseOfferingId IN :courseOfferingIds
+                          AND m.type != bg.tu.unicloud.model.MaterialType.ASSIGNMENT_TESTS
                           AND (m.hidden = false
                                OR (m.visibilityStatus = bg.tu.unicloud.model.MaterialVisibility.SCHEDULED
                                    AND m.publishAt IS NOT NULL
