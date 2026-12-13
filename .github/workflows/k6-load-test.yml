@@ -4,6 +4,11 @@ name: k6 Load Test
 # docker-compose stack with SLO thresholds from docs/SLA.md. Manual/scheduled, not on every
 # PR, so routine builds stay fast - "ръчно с един скрипт" also applies here: this job just
 # calls scripts/run-k6-scenario.sh, the same single script a person runs locally.
+#
+# UC-107: a second job runs the same kind of student journey with Team 4 deliberately
+# unreachable (docker-compose.team4-outage.yml) and asserts a literal 0% error rate - the
+# acceptance criterion for UC-104/UC-107's resilience work, kept as a standing regression
+# check rather than only a one-off demo step.
 on:
   workflow_dispatch:
   schedule:
@@ -21,3 +26,15 @@ jobs:
       - name: Dump backend logs on failure
         if: failure()
         run: docker compose -f docker-compose.yml -f docker-compose.k6.yml logs --tail=200
+
+  k6-team4-outage:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Run k6 team4-outage scenario
+        run: bash scripts/run-team4-outage-scenario.sh
+
+      - name: Dump backend logs on failure
+        if: failure()
+        run: docker compose -f docker-compose.yml -f docker-compose.k6.yml -f docker-compose.team4-outage.yml logs --tail=200
