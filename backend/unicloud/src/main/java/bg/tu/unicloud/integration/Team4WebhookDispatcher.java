@@ -5,6 +5,12 @@ import bg.tu.unicloud.model.IntegrationEventStatus;
 import bg.tu.unicloud.repository.IntegrationEventRepository;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import io.github.resilience4j.bulkhead.BulkheadFullException;
+import io.github.resilience4j.bulkhead.ThreadPoolBulkhead;
+import io.github.resilience4j.bulkhead.ThreadPoolBulkheadRegistry;
+import io.github.resilience4j.circuitbreaker.CallNotPermittedException;
+import io.github.resilience4j.circuitbreaker.CircuitBreaker;
+import io.github.resilience4j.circuitbreaker.CircuitBreakerRegistry;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.Page;
@@ -14,7 +20,6 @@ import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
 
@@ -26,6 +31,10 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
+import java.util.concurrent.CompletionStage;
+import java.util.function.Supplier;
 
 /**
  * Sends pending {@link IntegrationEvent} rows to Team 4's webhook, signed per
@@ -38,6 +47,15 @@ import java.util.List;
  * (10s/1min/5min) are exhausted the column simply stops incrementing while the 15-minute
  * repeat phase continues - {@code IntegrationEventRepository.findDispatchableEvents} doesn't
  * filter on retryCount, only on status/nextRetryAt, so capped rows keep being picked up.
+ * <p>
+ * UC-104 (docs/ADR-002-resilience.md section 3): the batch is fetched in its own short,
+ * read-only call and every outbound HTTP attempt runs through a dedicated bulkhead - a thread
+ * pool sized by {@code resilience4j.thread-pool-bulkhead.instances.team4.*}, separate from both
+ * the shared {@code @Scheduled} pool and any request-handling thread - guarded by a circuit
+ * breaker ({@code resilience4j.circuitbreaker.instances.team4.*}). No database transaction is
+ * ever held open while waiting on Team 4 - that was the actual cause of the Week 3 incident
+ * (docs/POSTMORTEM-week3.md, incident 2): a slow partner tied up a DB connection long enough to
+ * starve unrelated requests like PDF downloads.
  */
 @Slf4j
 @Service
@@ -49,22 +67,29 @@ public class Team4WebhookDispatcher {
     private static final int MAX_RETRY_COUNT = 3; // matches chk_integration_events_retry_count
     private static final Duration DEAD_LETTER_AFTER = Duration.ofHours(24);
     private static final String HMAC_ALGORITHM = "HmacSHA256";
+    private static final String RESILIENCE_INSTANCE = "team4";
 
     private final IntegrationEventRepository integrationEventRepository;
     private final ObjectMapper objectMapper;
     private final RestClient restClient;
     private final String webhookUrl;
     private final SecretKeySpec signingKey;
+    private final ThreadPoolBulkhead bulkhead;
+    private final CircuitBreaker circuitBreaker;
 
     public Team4WebhookDispatcher(
             IntegrationEventRepository integrationEventRepository,
             ObjectMapper objectMapper,
             @Value("${integrations.team4.webhook-url}") String webhookUrl,
-            @Value("${integrations.team4.signing-secret}") String signingSecret) {
+            @Value("${integrations.team4.signing-secret}") String signingSecret,
+            ThreadPoolBulkheadRegistry bulkheadRegistry,
+            CircuitBreakerRegistry circuitBreakerRegistry) {
         this.integrationEventRepository = integrationEventRepository;
         this.objectMapper = objectMapper;
         this.webhookUrl = webhookUrl;
         this.signingKey = new SecretKeySpec(signingSecret.getBytes(StandardCharsets.UTF_8), HMAC_ALGORITHM);
+        this.bulkhead = bulkheadRegistry.bulkhead(RESILIENCE_INSTANCE);
+        this.circuitBreaker = circuitBreakerRegistry.circuitBreaker(RESILIENCE_INSTANCE);
 
         SimpleClientHttpRequestFactory requestFactory = new SimpleClientHttpRequestFactory();
         requestFactory.setConnectTimeout(3_000);
@@ -74,30 +99,67 @@ public class Team4WebhookDispatcher {
 
     /**
      * Attempts delivery of up to {@value #MAX_BATCH_SIZE} dispatchable events.
+     * <p>
+     * The batch is fetched up front (its own short transaction via the repository call) and
+     * every delivery attempt then runs off-thread through the bulkhead + circuit breaker; this
+     * method only blocks waiting for those results, it never holds a database transaction open
+     * while a Team 4 call is in flight.
      *
      * @return how many were delivered successfully in this pass
      */
-    @Transactional
     public int dispatchPendingEvents() {
         Page<IntegrationEvent> page = integrationEventRepository.findDispatchableEvents(
                 Instant.now(), PageRequest.of(0, MAX_BATCH_SIZE));
+        List<IntegrationEvent> events = page.getContent();
+
+        List<CompletableFuture<DeliveryResult>> attempts = events.stream()
+                .map(this::attemptDeliveryAsync)
+                .toList();
 
         int delivered = 0;
-        for (IntegrationEvent event : page.getContent()) {
-            if (dispatchOne(event)) {
+        for (int i = 0; i < events.size(); i++) {
+            if (applyResult(events.get(i), attempts.get(i).join())) {
                 delivered++;
             }
         }
         return delivered;
     }
 
-    private boolean dispatchOne(IntegrationEvent event) {
+    /**
+     * Runs {@link #attemptDelivery(IntegrationEvent)} through the {@code team4} bulkhead (a
+     * dedicated, bounded thread pool) and circuit breaker. Both can reject the call outright -
+     * synchronously, before any thread is even borrowed - in which case the event is treated the
+     * same as any other delivery failure: it stays in the outbox for the next retry, per
+     * docs/ADR-002-resilience.md section 3's "резервен отговор" (fallback: the event just waits).
+     */
+    private CompletableFuture<DeliveryResult> attemptDeliveryAsync(IntegrationEvent event) {
+        // Must THROW on failure, not just return a "failed" value - the circuit breaker only
+        // ever counts an outcome as a failure when the decorated stage completes exceptionally.
+        Supplier<Void> call = () -> {
+            attemptDelivery(event);
+            return null;
+        };
+        Supplier<CompletionStage<Void>> decorated =
+                CircuitBreaker.decorateCompletionStage(circuitBreaker, ThreadPoolBulkhead.decorateSupplier(bulkhead, call));
+        try {
+            return decorated.get().toCompletableFuture()
+                    .handle((ignored, ex) -> ex == null ? DeliveryResult.success() : DeliveryResult.failure(rootCauseMessage(ex)));
+        } catch (CallNotPermittedException | BulkheadFullException e) {
+            return CompletableFuture.completedFuture(DeliveryResult.failure(e.getMessage()));
+        }
+    }
+
+    /**
+     * Performs the actual signed HTTP call. Returns normally only on a 2xx response; every
+     * other outcome (bad JSON, non-2xx status, network failure) throws, since that's the only
+     * way the circuit breaker wrapping this call sees it as a failure to count.
+     */
+    private void attemptDelivery(IntegrationEvent event) {
         String body;
         try {
             body = objectMapper.writeValueAsString(event.getPayload());
         } catch (JsonProcessingException e) {
-            markFailed(event, "Невалиден JSON товар: " + e.getMessage());
-            return false;
+            throw new Team4DeliveryException("Невалиден JSON товар: " + e.getMessage(), e);
         }
 
         long timestampSeconds = Instant.now().getEpochSecond();
@@ -114,20 +176,29 @@ public class Team4WebhookDispatcher {
                     .retrieve()
                     .toBodilessEntity();
 
-            if (response.getStatusCode().is2xxSuccessful()) {
-                event.setStatus(IntegrationEventStatus.DELIVERED);
-                event.setDeliveredAt(Instant.now());
-                event.setLastError(null);
-                integrationEventRepository.save(event);
-                log.info("Delivered Team4 event eventId={} type={}", event.getEventId(), event.getEventType().getValue());
-                return true;
+            if (!response.getStatusCode().is2xxSuccessful()) {
+                throw new Team4DeliveryException("Неуспешен HTTP статус: " + response.getStatusCode());
             }
-            markFailed(event, "Неуспешен HTTP статус: " + response.getStatusCode());
-            return false;
         } catch (RestClientException e) {
-            markFailed(event, e.getMessage());
-            return false;
+            throw new Team4DeliveryException(e.getMessage(), e);
         }
+    }
+
+    /**
+     * Applies a delivery outcome to its event with its own short write - independent of, and
+     * after, the HTTP attempt, never inside a transaction spanning that attempt.
+     */
+    private boolean applyResult(IntegrationEvent event, DeliveryResult result) {
+        if (result.delivered()) {
+            event.setStatus(IntegrationEventStatus.DELIVERED);
+            event.setDeliveredAt(Instant.now());
+            event.setLastError(null);
+            integrationEventRepository.save(event);
+            log.info("Delivered Team4 event eventId={} type={}", event.getEventId(), event.getEventType().getValue());
+            return true;
+        }
+        markFailed(event, result.error());
+        return false;
     }
 
     private void markFailed(IntegrationEvent event, String error) {
@@ -169,7 +240,6 @@ public class Team4WebhookDispatcher {
      *
      * @return how many events were resubmitted
      */
-    @Transactional
     public int resubmitDeadLetters() {
         List<IntegrationEvent> deadLetters = integrationEventRepository.findByStatus(IntegrationEventStatus.FAILED);
         Instant now = Instant.now();
@@ -195,6 +265,32 @@ public class Team4WebhookDispatcher {
             return HexFormat.of().formatHex(digest);
         } catch (GeneralSecurityException e) {
             throw new IllegalStateException("Неуспешно подписване на заявка към Team4.", e);
+        }
+    }
+
+    private static String rootCauseMessage(Throwable ex) {
+        Throwable cause = ex instanceof CompletionException && ex.getCause() != null ? ex.getCause() : ex;
+        return cause.getMessage();
+    }
+
+    private record DeliveryResult(boolean delivered, String error) {
+        static DeliveryResult success() {
+            return new DeliveryResult(true, null);
+        }
+
+        static DeliveryResult failure(String error) {
+            return new DeliveryResult(false, error);
+        }
+    }
+
+    /** Marks a delivery attempt as failed so the circuit breaker counts it as such. */
+    private static final class Team4DeliveryException extends RuntimeException {
+        Team4DeliveryException(String message) {
+            super(message);
+        }
+
+        Team4DeliveryException(String message, Throwable cause) {
+            super(message, cause);
         }
     }
 }

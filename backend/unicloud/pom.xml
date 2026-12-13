@@ -30,6 +30,7 @@
 		<java.version>21</java.version>
 		<testcontainers.version>2.0.5</testcontainers.version>
 		<aws-sdk.version>2.31.54</aws-sdk.version>
+		<resilience4j.version>2.3.0</resilience4j.version>
 	</properties>
 	<dependencyManagement>
 		<dependencies>
@@ -44,6 +45,13 @@
 				<groupId>org.testcontainers</groupId>
 				<artifactId>testcontainers-bom</artifactId>
 				<version>${testcontainers.version}</version>
+				<type>pom</type>
+				<scope>import</scope>
+			</dependency>
+			<dependency>
+				<groupId>io.github.resilience4j</groupId>
+				<artifactId>resilience4j-bom</artifactId>
+				<version>${resilience4j.version}</version>
 				<type>pom</type>
 				<scope>import</scope>
 			</dependency>
@@ -111,6 +119,12 @@
 			<groupId>org.postgresql</groupId>
 			<artifactId>postgresql</artifactId>
 			<scope>runtime</scope>
+		</dependency>
+		<dependency>
+			<!-- UC-104: bulkhead (dedicated thread pool) and circuit breaker for the Team4 dispatcher,
+			     see docs/ADR-002-resilience.md section 3 -->
+			<groupId>io.github.resilience4j</groupId>
+			<artifactId>resilience4j-spring-boot3</artifactId>
 		</dependency>
 		<dependency>
 			<groupId>org.apache.pdfbox</groupId>
