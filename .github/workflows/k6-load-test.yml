@@ -9,6 +9,11 @@ name: k6 Load Test
 # unreachable (docker-compose.team4-outage.yml) and asserts a literal 0% error rate - the
 # acceptance criterion for UC-104/UC-107's resilience work, kept as a standing regression
 # check rather than only a one-off demo step.
+#
+# UC-78: a third job repeatedly downloads the same material (the CDN-caching traffic shape
+# UC-57 targets) and checks response time stays within SLA.md's bound - see
+# docs/LOAD_TEST_REPORT.md's UC-78 section for the measured numbers and this environment's
+# limits (no real CDN in front, so cf-cache-status isn't observable here).
 on:
   workflow_dispatch:
   schedule:
@@ -38,3 +43,15 @@ jobs:
       - name: Dump backend logs on failure
         if: failure()
         run: docker compose -f docker-compose.yml -f docker-compose.k6.yml -f docker-compose.team4-outage.yml logs --tail=200
+
+  k6-material-cdn:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Run k6 material-download-cdn scenario
+        run: bash scripts/run-material-cdn-scenario.sh
+
+      - name: Dump backend logs on failure
+        if: failure()
+        run: docker compose -f docker-compose.yml -f docker-compose.k6.yml logs --tail=200
