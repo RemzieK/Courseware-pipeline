@@ -5,6 +5,7 @@ import bg.tu.unicloud.exception.AccessForbiddenException;
 import bg.tu.unicloud.exception.BadRequestException;
 import bg.tu.unicloud.exception.ConflictException;
 import bg.tu.unicloud.exception.ResourceNotFoundException;
+import bg.tu.unicloud.integration.Team3NotificationPublisher;
 import bg.tu.unicloud.integration.Team4EventPublisher;
 import bg.tu.unicloud.model.*;
 import bg.tu.unicloud.repository.MaterialRepository;
@@ -44,6 +45,7 @@ public class MaterialService {
     private final StorageService storageService;
     private final FileValidationService fileValidationService;
     private final Team4EventPublisher team4EventPublisher;
+    private final Team3NotificationPublisher team3NotificationPublisher;
 
     @Value
     @Builder
@@ -167,6 +169,7 @@ public class MaterialService {
         // (not hidden) and a finished, successful processing pass (UC-74).
         if (isEffectivelyPublished(saved) && saved.getProcessingStatus() == ProcessingStatus.PUBLISHED) {
             team4EventPublisher.recordMaterialPublished(saved);
+            team3NotificationPublisher.recordAssignmentChanged(saved);
         }
 
         return mapToResponse(saved);
@@ -221,6 +224,7 @@ public class MaterialService {
                     materialId, versionNumber, request.getError());
         } else if (isEffectivelyPublished(material)) {
             team4EventPublisher.recordMaterialPublished(material);
+            team3NotificationPublisher.recordAssignmentChanged(material);
         }
     }
 
@@ -290,6 +294,7 @@ public class MaterialService {
         if (wasHidden && isEffectivelyPublished(updated)
                 && updated.getProcessingStatus() == ProcessingStatus.PUBLISHED) {
             team4EventPublisher.recordMaterialPublished(updated);
+            team3NotificationPublisher.recordAssignmentChanged(updated);
         }
 
         return mapToResponse(updated);
