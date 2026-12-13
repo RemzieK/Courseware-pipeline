@@ -1,6 +1,9 @@
 package bg.tu.unicloud.security;
 
 import bg.tu.unicloud.integration.Team1ResilienceService;
+import bg.tu.unicloud.observability.PartnerMetrics;
+import bg.tu.unicloud.observability.TraceHeaderPropagator;
+import bg.tu.unicloud.observability.TracingResourceRetriever;
 import com.nimbusds.jose.JOSEObjectType;
 import com.nimbusds.jose.JWSAlgorithm;
 import com.nimbusds.jose.JWSHeader;
@@ -42,6 +45,7 @@ public class JwtTokenService {
     private final byte[] sharedSecret;
     private final DefaultJWTProcessor<SecurityContext> team1JwtProcessor;
     private final Team1ResilienceService team1ResilienceService;
+    private final PartnerMetrics partnerMetrics;
 
     @Autowired
     public JwtTokenService(
@@ -49,14 +53,17 @@ public class JwtTokenService {
             @Value("${unicloud.auth.audience:unicloud-api}") String audience,
             @Value("${unicloud.auth.jwt-secret:unicloud-dev-jwt-super-secret-key-at-least-256-bits-long!}") String secret,
             @Value("${unicloud.auth.jwks-uri:https://auth.unicloud.tu-sofia.bg/protocol/openid-connect/certs}") String jwksUri,
-            Team1ResilienceService team1ResilienceService) {
+            Team1ResilienceService team1ResilienceService,
+            TraceHeaderPropagator traceHeaderPropagator,
+            PartnerMetrics partnerMetrics) {
         this.issuer = issuer;
         this.audience = audience;
         this.team1ResilienceService = team1ResilienceService;
+        this.partnerMetrics = partnerMetrics;
         try {
             // SHA-256 digest ensures 256 bits for HMAC-SHA256
             this.sharedSecret = MessageDigest.getInstance("SHA-256").digest(secret.getBytes(StandardCharsets.UTF_8));
-            this.team1JwtProcessor = createTeam1JwtProcessor(jwksUri);
+            this.team1JwtProcessor = createTeam1JwtProcessor(jwksUri, traceHeaderPropagator);
         } catch (NoSuchAlgorithmException | MalformedURLException e) {
             throw new IllegalStateException("Could not initialize JWT verification", e);
         }
@@ -65,11 +72,11 @@ public class JwtTokenService {
     public JwtTokenService(String issuer, String audience, String secret) {
         this(issuer, audience, secret,
                 "https://auth.unicloud.tu-sofia.bg/protocol/openid-connect/certs",
-                null);
+                null, null, null);
     }
 
     public JwtTokenService(String issuer, String audience, String secret, String jwksUri) {
-        this(issuer, audience, secret, jwksUri, null);
+        this(issuer, audience, secret, jwksUri, null, null, null);
     }
 
     /**
@@ -121,13 +128,14 @@ public class JwtTokenService {
                     if (team1ResilienceService == null) {
                         yield team1JwtProcessor.process(signedJWT, null);
                     }
-                    yield team1ResilienceService.execute(() -> {
+                    java.util.concurrent.Callable<JWTClaimsSet> verify = () -> team1ResilienceService.execute(() -> {
                         try {
                             return team1JwtProcessor.process(signedJWT, null);
                         } catch (Exception e) {
                             throw new RuntimeException("Team 1 JWKS verification failed", e);
                         }
                     });
+                    yield partnerMetrics != null ? partnerMetrics.timed("team1", verify) : verify.call();
                 }
                 default -> {
                     log.warn("Rejected unsupported JWT signing algorithm");
@@ -175,8 +183,8 @@ public class JwtTokenService {
                 courseId instanceof Number number && number.longValue() > 0);
     }
 
-    private static DefaultJWTProcessor<SecurityContext> createTeam1JwtProcessor(String jwksUri)
-            throws MalformedURLException {
+    private static DefaultJWTProcessor<SecurityContext> createTeam1JwtProcessor(
+            String jwksUri, TraceHeaderPropagator traceHeaderPropagator) throws MalformedURLException {
         URL url = new URL(jwksUri);
         String host = url.getHost();
         boolean localHttp = "http".equalsIgnoreCase(url.getProtocol())
@@ -187,9 +195,15 @@ public class JwtTokenService {
             throw new IllegalArgumentException("The Team 1 JWKS endpoint must use HTTPS.");
         }
 
+        // UC-106: carries the request's traceparent to Team 1's JWKS endpoint so the fetch
+        // shows up as a child span of the request that triggered it.
+        com.nimbusds.jose.util.ResourceRetriever resourceRetriever = traceHeaderPropagator != null
+                ? new TracingResourceRetriever(traceHeaderPropagator, 2_000, 2_000)
+                : new DefaultResourceRetriever(2_000, 2_000, 1_000_000);
+
         JWKSource<SecurityContext> jwkSource = new RemoteJWKSet<>(
                 url,
-                new DefaultResourceRetriever(2_000, 2_000, 1_000_000),
+                resourceRetriever,
                 // Refresh hourly, but retain the last-known key set for up to 24 hours.
                 new DefaultJWKSetCache(24, 1, TimeUnit.HOURS));
         DefaultJWTProcessor<SecurityContext> processor = new DefaultJWTProcessor<>();
