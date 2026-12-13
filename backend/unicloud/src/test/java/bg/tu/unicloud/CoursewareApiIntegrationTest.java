@@ -140,6 +140,29 @@ class CoursewareApiIntegrationTest {
         );
     }
 
+    private void publishMaterialAsProcessor(UUID materialId) throws Exception {
+        publishMaterialAsProcessor(materialId, 1);
+    }
+
+    private void publishMaterialAsProcessor(UUID materialId, int versionNumber) throws Exception {
+        String processorToken = getTestToken(
+                "integration-processor",
+                "PROCESSOR",
+                "processor@unicloud.local",
+                "usr-integration-processor-" + UUID.randomUUID());
+        MaterialProcessingResultRequest result = MaterialProcessingResultRequest.builder()
+                .versionNumber(versionNumber)
+                .status(bg.tu.unicloud.model.ProcessingStatus.PUBLISHED)
+                .extractedText("Integration test processed text")
+                .pageCount(1)
+                .build();
+        mockMvc.perform(post("/api/v1/internal/material-processing/" + materialId + "/result")
+                        .header("Authorization", "Bearer " + processorToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(result)))
+                .andExpect(status().isNoContent());
+    }
+
     @Test
     @DisplayName("Public catalog access with pagination and cache headers")
     void testPublicCoursesCatalog() throws Exception {
@@ -316,23 +339,15 @@ class CoursewareApiIntegrationTest {
         UUID lessonId = createdLesson.getId();
 
         // 7. Teacher 1 creates an ASSIGNMENT material -> 201 Created
-        MaterialCreateRequest assignmentReq = MaterialCreateRequest.builder()
-                .type(MaterialType.ASSIGNMENT)
-                .title("Курсова задача 1 – Docker")
-                .description("Условие на задачата за контейнеризация")
-                .tags(List.of("docker", "devops"))
-                .fileUrl("https://storage.unicloud.tu-sofia.bg/files/docker-task.pdf")
-                .fileName("docker-task.pdf")
-                .mimeType("application/pdf")
-                .fileSizeBytes(102400L)
-                .fileHash("hash123456")
-                .hidden(false)
-                .build();
-
-        String materialRes = mockMvc.perform(post("/api/v1/lessons/" + lessonId + "/materials")
-                        .header("Authorization", "Bearer " + teacher1Token)
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(assignmentReq)))
+        MockMultipartFile assignmentFile = new MockMultipartFile(
+                "file", "docker-task.pdf", "application/pdf",
+                createMinimalPdfBytes("Docker task"));
+        String materialRes = mockMvc.perform(multipart("/api/v1/lessons/" + lessonId + "/materials")
+                        .file(assignmentFile)
+                        .param("title", "Курсова задача 1 – Docker")
+                        .param("type", "ASSIGNMENT")
+                        .param("description", "Условие на задачата за контейнеризация")
+                        .header("Authorization", "Bearer " + teacher1Token))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.type").value("ASSIGNMENT"))
                 .andExpect(jsonPath("$.title").value("Курсова задача 1 – Docker"))
@@ -340,22 +355,18 @@ class CoursewareApiIntegrationTest {
 
         MaterialResponse createdMaterial = objectMapper.readValue(materialRes, MaterialResponse.class);
         UUID materialId = createdMaterial.getId();
+        publishMaterialAsProcessor(materialId);
 
         // 8. Teacher 1 adds a new version to the material -> 201 Created
-        MaterialVersionCreateRequest versionReq = MaterialVersionCreateRequest.builder()
-                .fileUrl("https://storage.unicloud.tu-sofia.bg/files/docker-task-v2.pdf")
-                .fileName("docker-task-v2.pdf")
-                .mimeType("application/pdf")
-                .fileSizeBytes(105000L)
-                .fileHash("hash789012")
-                .build();
-
-        mockMvc.perform(post("/api/v1/materials/" + materialId + "/versions")
-                        .header("Authorization", "Bearer " + teacher1Token)
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(versionReq)))
+        MockMultipartFile assignmentV2 = new MockMultipartFile(
+                "file", "docker-task-v2.pdf", "application/pdf",
+                createMinimalPdfBytes("Docker task v2"));
+        mockMvc.perform(multipart("/api/v1/materials/" + materialId + "/versions")
+                        .file(assignmentV2)
+                        .header("Authorization", "Bearer " + teacher1Token))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.versionNumber").value(2));
+        publishMaterialAsProcessor(materialId, 2);
 
         // 9. Public course detail retrieval shows full hierarchy
         mockMvc.perform(get("/api/v1/courses/" + courseId))
@@ -403,7 +414,7 @@ class CoursewareApiIntegrationTest {
         // Service can access ASSIGNMENT file
         mockMvc.perform(get("/api/v1/materials/" + materialId + "/file")
                         .header("Authorization", "Bearer " + serviceToken))
-                .andExpect(status().isFound());
+                .andExpect(status().isOk());
 
         // Teacher creates a NOTES material
         MaterialCreateRequest notesReq = MaterialCreateRequest.builder()
@@ -587,10 +598,11 @@ class CoursewareApiIntegrationTest {
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.currentVersion").value(1))
                 .andExpect(jsonPath("$.fileUrl").value(containsString("/api/v1/materials/")))
-                .andExpect(jsonPath("$.processingStatus").value("PUBLISHED"))
+                .andExpect(jsonPath("$.processingStatus").value("PROCESSING"))
                 .andReturn().getResponse().getContentAsString();
 
         UUID materialId = objectMapper.readValue(matJson, MaterialResponse.class).getId();
+        publishMaterialAsProcessor(materialId);
 
         // 3. Student marks material v1 as read
         mockMvc.perform(put("/api/v1/materials/" + materialId + "/read")
@@ -616,7 +628,8 @@ class CoursewareApiIntegrationTest {
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.versionNumber").value(2))
                 .andExpect(jsonPath("$.fileName").value("lecture1_v2.pdf"))
-                .andExpect(jsonPath("$.pageCount").value(1));
+                .andExpect(jsonPath("$.pageCount").doesNotExist());
+        publishMaterialAsProcessor(materialId, 2);
 
         // 5. Version history shows both versions
         mockMvc.perform(get("/api/v1/materials/" + materialId + "/versions"))
@@ -638,14 +651,14 @@ class CoursewareApiIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(header().string(HttpHeaders.CONTENT_TYPE, "application/pdf"))
                 .andExpect(header().string(HttpHeaders.CONTENT_DISPOSITION, containsString("lecture1.pdf")))
-                .andExpect(header().string(HttpHeaders.CACHE_CONTROL, containsString("max-age=86400")))
+                .andExpect(header().string(HttpHeaders.CACHE_CONTROL, containsString("no-store")))
                 .andExpect(content().bytes(v1Bytes));
 
         mockMvc.perform(get("/api/v1/materials/" + materialId + "/file").param("version", "2"))
                 .andExpect(status().isOk())
                 .andExpect(header().string(HttpHeaders.CONTENT_TYPE, "application/pdf"))
                 .andExpect(header().string(HttpHeaders.CONTENT_DISPOSITION, containsString("lecture1_v2.pdf")))
-                .andExpect(header().string(HttpHeaders.CACHE_CONTROL, containsString("max-age=86400")))
+                .andExpect(header().string(HttpHeaders.CACHE_CONTROL, containsString("no-store")))
                 .andExpect(content().bytes(v2Bytes));
 
         mockMvc.perform(get("/api/v1/materials/" + materialId + "/file"))
@@ -703,9 +716,7 @@ class CoursewareApiIntegrationTest {
         UUID materialId = objectMapper.readValue(matJson, MaterialResponse.class).getId();
 
         mockMvc.perform(get("/api/v1/materials/" + materialId + "/versions"))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$[0].pageCount").doesNotExist())
-                .andExpect(jsonPath("$[0].durationSeconds").doesNotExist());
+                .andExpect(status().isNotFound());
 
         String processorToken = getTestToken("uc67-processor", "PROCESSOR", "processor@unicloud.local", "usr-uc67-processor");
         String callbackPath = "/api/v1/internal/material-processing/" + materialId + "/result";
@@ -974,6 +985,7 @@ class CoursewareApiIntegrationTest {
                 .andExpect(status().isCreated())
                 .andReturn().getResponse().getContentAsString();
         UUID materialId = objectMapper.readValue(materialJson, MaterialResponse.class).getId();
+        publishMaterialAsProcessor(materialId);
 
         // 2. Student A marks the material as read -> own read mark is created
         String readMarkAJson = mockMvc.perform(put("/api/v1/materials/" + materialId + "/read")
@@ -1105,22 +1117,18 @@ class CoursewareApiIntegrationTest {
                 .andReturn().getResponse().getContentAsString();
         UUID lessonId = objectMapper.readValue(lessonJson, LessonResponse.class).getId();
 
-        MaterialCreateRequest materialReq = MaterialCreateRequest.builder()
-                .type(MaterialType.NOTES)
-                .title("Cache Headers Material")
-                .fileUrl("https://storage.unicloud.tu-sofia.bg/files/cache-notes.pdf")
-                .fileName("cache-notes.pdf")
-                .mimeType("application/pdf")
-                .hidden(false)
-                .build();
-
-        String materialJson = mockMvc.perform(post("/api/v1/lessons/" + lessonId + "/materials")
-                        .header("Authorization", "Bearer " + teacherToken)
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(materialReq)))
+        MockMultipartFile cacheFile = new MockMultipartFile(
+                "file", "cache-notes.pdf", "application/pdf",
+                createMinimalPdfBytes("Cache headers material"));
+        String materialJson = mockMvc.perform(multipart("/api/v1/lessons/" + lessonId + "/materials")
+                        .file(cacheFile)
+                        .param("title", "Cache Headers Material")
+                        .param("type", "NOTES")
+                        .header("Authorization", "Bearer " + teacherToken))
                 .andExpect(status().isCreated())
                 .andReturn().getResponse().getContentAsString();
         UUID materialId = objectMapper.readValue(materialJson, MaterialResponse.class).getId();
+        publishMaterialAsProcessor(materialId);
 
         // Public catalog (cf-cache-status: HIT candidate) -> public, max-age=60
         mockMvc.perform(get("/api/v1/courses"))
@@ -1142,7 +1150,7 @@ class CoursewareApiIntegrationTest {
 
         // Signed download redirects must not be cached after their signature expires.
         mockMvc.perform(get("/api/v1/materials/" + materialId + "/file"))
-                .andExpect(status().isFound())
+                .andExpect(status().isOk())
                 .andExpect(header().string("Cache-Control", containsString("no-store")));
 
         // Restricted integration endpoints (SERVICE/ADMIN only) must NEVER be cached at a shared
@@ -1232,6 +1240,7 @@ class CoursewareApiIntegrationTest {
                 .andExpect(status().isCreated())
                 .andReturn().getResponse().getContentAsString();
         UUID materialId = objectMapper.readValue(materialJson, MaterialResponse.class).getId();
+        publishMaterialAsProcessor(materialId);
 
         // 1. Anonymous view: no identity to pseudonymize, so no "viewed" event is recorded.
         mockMvc.perform(get("/api/v1/materials/" + materialId))
@@ -1482,6 +1491,7 @@ class CoursewareApiIntegrationTest {
                 .andExpect(status().isCreated())
                 .andReturn().getResponse().getContentAsString();
         UUID hiddenMaterialId = objectMapper.readValue(hiddenMaterialJson, MaterialResponse.class).getId();
+        publishMaterialAsProcessor(hiddenMaterialId);
         assertThat(countEvents(hiddenMaterialId, IntegrationEventType.MATERIAL_PUBLISHED)).isZero();
 
         MaterialUpdateRequest unhide = MaterialUpdateRequest.builder().hidden(false).build();
@@ -1556,6 +1566,7 @@ class CoursewareApiIntegrationTest {
                 .andExpect(status().isCreated())
                 .andReturn().getResponse().getContentAsString();
         UUID materialId = objectMapper.readValue(materialJson, MaterialResponse.class).getId();
+        publishMaterialAsProcessor(materialId);
         return new MaterialFixture(materialId, lessonId);
     }
 
@@ -1651,6 +1662,7 @@ class CoursewareApiIntegrationTest {
                         .content(objectMapper.writeValueAsString(assignmentReq)))
                 .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
         UUID assignmentId = objectMapper.readValue(assignmentJson, MaterialResponse.class).getId();
+        publishMaterialAsProcessor(assignmentId);
 
         // Teacher uploads the test data archive (ASSIGNMENT_TESTS) as a real multipart ZIP, in the
         // same lesson. It isn't explicitly marked hidden - the type alone must hide it.
@@ -1661,9 +1673,10 @@ class CoursewareApiIntegrationTest {
                         .param("type", "ASSIGNMENT_TESTS")
                         .header("Authorization", "Bearer " + teacherToken))
                 .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.processingStatus").value("PUBLISHED"))
+                .andExpect(jsonPath("$.processingStatus").value("PROCESSING"))
                 .andReturn().getResponse().getContentAsString();
         UUID testMaterialId = objectMapper.readValue(testMatJson, MaterialResponse.class).getId();
+        publishMaterialAsProcessor(testMaterialId);
 
         // Team 3 (SERVICE) lists assignments and finds the test archive nested under its task.
         mockMvc.perform(get("/api/v1/integrations/assignments")
@@ -1783,6 +1796,7 @@ class CoursewareApiIntegrationTest {
                 .andExpect(status().isCreated())
                 .andReturn().getResponse().getContentAsString();
         UUID materialId = objectMapper.readValue(materialJson, MaterialResponse.class).getId();
+        publishMaterialAsProcessor(materialId);
 
         // Teacher 2 (not the owner) must be rejected at every mutation point in the hierarchy.
         ModuleUpdateRequest modUpdate = ModuleUpdateRequest.builder().title("Hijacked module").orderIndex(2).build();
