@@ -2,6 +2,8 @@ package bg.tu.unicloud.integration;
 
 import bg.tu.unicloud.model.Team3NotificationEvent;
 import bg.tu.unicloud.model.Team3NotificationStatus;
+import bg.tu.unicloud.observability.PartnerMetrics;
+import bg.tu.unicloud.observability.TraceHeaderPropagator;
 import bg.tu.unicloud.repository.Team3NotificationEventRepository;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sun.net.httpserver.HttpServer;
@@ -15,6 +17,7 @@ import java.net.InetSocketAddress;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -67,7 +70,7 @@ class Team3NotificationDispatcherTest {
         when(repository.findDispatchableEvents(any())).thenReturn(new PageImpl<>(List.of(event)));
 
         Team3NotificationDispatcher dispatcher = new Team3NotificationDispatcher(
-                repository, resilienceService, OBJECT_MAPPER, serverUrl());
+                repository, resilienceService, OBJECT_MAPPER, serverUrl(), noopTracePropagator(), new PartnerMetrics(new SimpleMeterRegistry()));
 
         int deliveredWhileDown = dispatcher.dispatchPendingEvents();
         assertThat(deliveredWhileDown).isZero();
@@ -94,7 +97,7 @@ class Team3NotificationDispatcherTest {
 
         Team3NotificationEventRepository repository = mock(Team3NotificationEventRepository.class);
         Team3NotificationDispatcher dispatcher = new Team3NotificationDispatcher(
-                repository, resilienceService, OBJECT_MAPPER, serverUrl());
+                repository, resilienceService, OBJECT_MAPPER, serverUrl(), noopTracePropagator(), new PartnerMetrics(new SimpleMeterRegistry()));
 
         for (int i = 0; i < 8; i++) {
             Team3NotificationEvent event = fixtureEvent();
@@ -106,6 +109,12 @@ class Team3NotificationDispatcherTest {
         // without ever reaching Team3.
         assertThat(requestCount.get()).isEqualTo(4);
         assertThat(resilienceService.getCircuitBreaker().getState().name()).isIn("OPEN", "HALF_OPEN");
+    }
+
+    private static TraceHeaderPropagator noopTracePropagator() {
+        TraceHeaderPropagator propagator = mock(TraceHeaderPropagator.class);
+        when(propagator.currentTraceHeaders()).thenReturn(Map.of());
+        return propagator;
     }
 
     private Team3ResilienceService newResilienceService(int slidingWindowSize) {
