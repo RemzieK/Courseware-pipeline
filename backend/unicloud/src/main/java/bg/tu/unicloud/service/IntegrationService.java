@@ -20,7 +20,9 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 @Slf4j
@@ -60,24 +62,37 @@ public class IntegrationService {
 
     @Transactional(readOnly = true)
     public List<CourseMaterialCountResponse> getCourseMaterialCounts(List<Long> courseOfferingIds) {
-        return materialRepository.countPublishedMaterialsByCourseOfferingIds(courseOfferingIds).stream()
-                .map(row -> CourseMaterialCountResponse.builder()
-                        .courseOfferingId((Long) row[0])
-                        .publishedMaterials(((Number) row[1]).longValue())
-                        .updatedAt(row[2] != null ? (Instant) row[2] : null)
-                        .build())
+        Map<Long, CourseMaterialCountResponse> countsByCourseOfferingId = new HashMap<>();
+        materialRepository.countPublishedMaterialsByCourseOfferingIds(courseOfferingIds).forEach(row -> {
+            Long courseOfferingId = (Long) row[0];
+            countsByCourseOfferingId.put(courseOfferingId, CourseMaterialCountResponse.builder()
+                    .courseOfferingId(courseOfferingId)
+                    .publishedMaterials(((Number) row[1]).longValue())
+                    .updatedAt(row[2] != null ? (Instant) row[2] : null)
+                    .build());
+        });
+
+        return courseOfferingIds.stream()
+                .distinct()
+                .map(courseOfferingId -> countsByCourseOfferingId.getOrDefault(courseOfferingId,
+                        CourseMaterialCountResponse.builder()
+                                .courseOfferingId(courseOfferingId)
+                                .publishedMaterials(0)
+                                .updatedAt(null)
+                                .build()))
                 .toList();
     }
 
-        @Transactional(readOnly = true)
-        public CourseMaterialCountResponse getCourseMaterialCount(Long courseOfferingId) {
-                return getCourseMaterialCounts(List.of(courseOfferingId)).stream()
-                                .findFirst()
-                                .orElseGet(() -> CourseMaterialCountResponse.builder()
-                                                .courseOfferingId(courseOfferingId)
-                                                .publishedMaterials(0)
-                                                .build());
-        }
+    @Transactional(readOnly = true)
+    public CourseMaterialCountResponse getCourseMaterialCount(Long courseOfferingId) {
+        return getCourseMaterialCounts(List.of(courseOfferingId)).stream()
+                .findFirst()
+                .orElseGet(() -> CourseMaterialCountResponse.builder()
+                        .courseOfferingId(courseOfferingId)
+                        .publishedMaterials(0)
+                        .updatedAt(null)
+                        .build());
+    }
 
     private AssignmentIntegrationResponse mapToIntegrationResponse(Material m) {
         Course course = m.getLesson() != null && m.getLesson().getModule() != null
