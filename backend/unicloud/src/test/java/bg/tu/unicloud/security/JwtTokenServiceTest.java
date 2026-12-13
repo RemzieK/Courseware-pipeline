@@ -102,7 +102,7 @@ class JwtTokenServiceTest {
         try {
             Team1ResilienceService resilienceService = newResilienceService(Duration.ofMillis(300));
             JwtTokenService jwtTokenService = new JwtTokenService(
-                    "issuer", "audience", "test-secret", jwksUri(jwksServer), resilienceService);
+                    "issuer", "audience", "test-secret", jwksUri(jwksServer), resilienceService, null, null);
             String token = createTeam1Token(signingKey, "audience", 1_800);
 
             Instant start = Instant.now();
@@ -132,7 +132,7 @@ class JwtTokenServiceTest {
         try {
             Team1ResilienceService resilienceService = newResilienceService(Duration.ofMillis(300));
             JwtTokenService jwtTokenService = new JwtTokenService(
-                    "issuer", "audience", "test-secret", jwksUri(jwksServer), resilienceService);
+                    "issuer", "audience", "test-secret", jwksUri(jwksServer), resilienceService, null, null);
             String token = createTeam1Token(signingKey, "audience", 1_800);
 
             // Warm the cache while Team 1 is healthy.
