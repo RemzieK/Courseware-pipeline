@@ -396,6 +396,7 @@ function CourseDetailsPage() {
                           {activeLessonId === lesson.id && (
                             <MaterialCreateForm
                               lessonId={lesson.id}
+                              courseId={course.id}
                               onCreated={(material) =>
                                 handleMaterialCreated(lesson.id, material)
                               }
