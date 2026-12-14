@@ -90,10 +90,10 @@ export default function MaterialReadStatus({ material, versions = [] }) {
   const [courseId, setCourseId] = useState(location.state?.courseId || null);
   const [readMark, setReadMark] = useState(null);
   const [loading, setLoading] = useState(true);
-  const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);
   const [online, setOnline] = useState(navigator.onLine);
+  const [partnerDegraded, setPartnerDegraded] = useState(false);
 
   const canMarkAsRead = user?.role === "STUDENT" || user?.role === "ADMIN";
   const userId = user?.userId;
@@ -115,21 +115,6 @@ export default function MaterialReadStatus({ material, versions = [] }) {
   const videoUrl = material?.videoUrl || "";
   const safeVideoUrl = isSafeMediaUrl(videoUrl) ? videoUrl : "";
   const youtubeEmbedUrl = safeVideoUrl ? getYouTubeEmbedUrl(safeVideoUrl) : null;
-
-  async function handleSignedDownload() {
-    if (!material?.id) return;
-
-    setError("");
-
-    try {
-      await openSignedMaterialDownload(material.id, currentVersion);
-    } catch (err) {
-      setError(
-        err.response?.data?.message ||
-          "Подписаният адрес за файла не можа да бъде издаден."
-      );
-    }
-  }
 
   useEffect(() => {
     function handleOnline() {
@@ -198,7 +183,9 @@ export default function MaterialReadStatus({ material, versions = [] }) {
     setError("");
 
     try {
-      const response = await api.get(`/courses/${courseId}/progress`);
+      const response = await api.get(`/courses/${courseId}/progress`, {
+        timeout: 3000,
+      });
       const marks = response.data?.readMarks || [];
       const mark = marks.find(
         (item) => String(item.materialId) === String(material.id)
@@ -206,6 +193,7 @@ export default function MaterialReadStatus({ material, versions = [] }) {
 
       setReadMark(mark || null);
     } catch {
+      setPartnerDegraded(true);
       setError("Не успяхме да заредим статуса на прочитане.");
     } finally {
       setLoading(false);
@@ -245,9 +233,13 @@ export default function MaterialReadStatus({ material, versions = [] }) {
     for (const item of currentQueue) {
       try {
         if (item.action === "READ") {
-          await api.put(`/materials/${item.materialId}/read`);
+          await api.put(`/materials/${item.materialId}/read`, null, {
+            timeout: 1500,
+          });
         } else {
-          await api.delete(`/materials/${item.materialId}/read`);
+          await api.delete(`/materials/${item.materialId}/read`, {
+            timeout: 1500,
+          });
         }
       } catch (requestError) {
         const status = requestError.response?.status;
@@ -301,7 +293,7 @@ export default function MaterialReadStatus({ material, versions = [] }) {
   }, [material?.id, loadReadStatus]);
 
   async function handleReadChange() {
-    if (!canMarkAsRead || !material?.id || saving || !courseId) return;
+    if (!canMarkAsRead || !material?.id || !courseId) return;
 
     const action = isRead ? "UNREAD" : "READ";
     const item = {
@@ -311,58 +303,82 @@ export default function MaterialReadStatus({ material, versions = [] }) {
       createdAt: new Date().toISOString(),
     };
 
-    setSaving(true);
     setError("");
 
-    if (!navigator.onLine) {
-      const currentQueue = readQueue(userId).filter(
-        (entry) => String(entry.materialId) !== String(material.id)
-      );
+    const currentQueue = readQueue(userId).filter(
+      (entry) => String(entry.materialId) !== String(material.id)
+    );
+    writeQueue(userId, [...currentQueue, item]);
+    setPending(true);
+    setReadMark(
+      action === "READ"
+        ? { materialId: material.id, versionAtRead: currentVersion }
+        : null
+    );
 
-      writeQueue(userId, [...currentQueue, item]);
-      setPending(true);
-      setReadMark(
-        action === "READ"
-          ? { materialId: material.id, versionAtRead: currentVersion }
-          : null
-      );
-      setSaving(false);
-      return;
-    }
+    void (async () => {
+      try {
+        if (action === "READ") {
+          await api.put(`/materials/${material.id}/read`, null, {
+            timeout: 1500,
+          });
+        } else {
+          await api.delete(`/materials/${material.id}/read`, {
+            timeout: 1500,
+          });
+        }
+
+        const remaining = readQueue(userId).filter(
+          (entry) =>
+            String(entry.materialId) !== String(material.id) ||
+            entry.action !== action
+        );
+        writeQueue(userId, remaining);
+        setPending(
+          remaining.some(
+            (entry) => String(entry.materialId) === String(material.id)
+          )
+        );
+        setPartnerDegraded(false);
+      } catch (requestError) {
+        const status = requestError.response?.status;
+
+        if (status === 403 || status === 404 || status === 400) {
+          const remaining = readQueue(userId).filter(
+            (entry) => String(entry.materialId) !== String(material.id)
+          );
+          writeQueue(userId, remaining);
+          setPending(false);
+          setError(
+            status === 403
+              ? "Нямате достъп до този материал."
+              : "Сървърът отказа да запази отметката."
+          );
+          void loadReadStatus();
+        } else {
+          setPartnerDegraded(true);
+          setPending(true);
+        }
+      }
+    })();
+  }
+
+  async function handleSignedDownload() {
+    if (!material?.id) return;
+
+    setError("");
 
     try {
-      if (action === "READ") {
-        await api.put(`/materials/${material.id}/read`);
-      } else {
-        await api.delete(`/materials/${material.id}/read`);
+      await openSignedMaterialDownload(material.id, currentVersion);
+    } catch (err) {
+      const status = err.response?.status;
+      if (status === 502 || status === 503 || status === 504) {
+        setPartnerDegraded(true);
       }
-
-      await loadReadStatus();
-    } catch (requestError) {
-      const status = requestError.response?.status;
-
-      if (status === 403 || status === 404 || status === 400) {
-        setError(
-          status === 403
-            ? "Нямате достъп до този материал."
-            : "Сървърът отказа да запази отметката."
-        );
-      } else {
-        const currentQueue = readQueue(userId).filter(
-          (entry) => String(entry.materialId) !== String(material.id)
-        );
-
-        writeQueue(userId, [...currentQueue, item]);
-        setPending(true);
-        setReadMark(
-          action === "READ"
-            ? { materialId: material.id, versionAtRead: currentVersion }
-            : null
-        );
-        setError("Няма връзка със сървъра. Отметката е запазена и ще бъде изпратена по-късно.");
-      }
-    } finally {
-      setSaving(false);
+      setError(
+        err.response?.data?.message ||
+          "Подписаният адрес за файла не можа да бъде издаден."
+      );
     }
   }
 
@@ -381,15 +397,13 @@ export default function MaterialReadStatus({ material, versions = [] }) {
                   type="button"
                   className={`read-button ${isRead ? "is-read" : ""}`}
                   onClick={handleReadChange}
-                  disabled={saving || !courseId}
+                  disabled={!courseId}
                 >
-                  {saving
-                    ? "Запазване..."
-                    : isRead
-                      ? "Отмени прочетено"
-                      : hasNewVersion
-                        ? "Прочетох новата версия"
-                        : "Отбележи като прочетено"}
+                  {isRead
+                    ? "Отмени прочетено"
+                    : hasNewVersion
+                      ? "Прочетох новата версия"
+                      : "Отбележи като прочетено"}
                 </button>
 
                 {isRead && <span className="read-status">Прочетено</span>}
@@ -422,6 +436,12 @@ export default function MaterialReadStatus({ material, versions = [] }) {
           </div>
         )}
       </div>
+
+      {partnerDegraded && (
+        <p className="material-partner-banner" role="status">
+          Част от данните се обновяват. Промените са запазени и ще бъдат синхронизирани.
+        </p>
+      )}
 
       {error && (
         <p className="material-read-error" role="alert">

@@ -8,7 +8,7 @@ export async function openSignedMaterialDownload(materialId, version) {
 
   const response = await api.get(
     `/materials/${materialId}/download-url`,
-    { params }
+    { params, timeout: 3000 }
   );
 
   if (!response.data?.downloadUrl) {

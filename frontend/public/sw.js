@@ -1,5 +1,5 @@
 
-const CACHE_NAME = "unicloud-app-v3";
+const CACHE_NAME = "unicloud-app-v4";
 const APP_SHELL = [
   "/",
   "/index.html",
@@ -62,6 +62,9 @@ self.addEventListener("fetch", (event) => {
 
   if (url.origin !== self.location.origin) return;
   if (url.pathname.startsWith("/api/")) return;
+  if (/^\/materials\/[^/]+\/(file|download-url)$/.test(url.pathname)) {
+    return;
+  }
 
   if (request.mode === "navigate") {
     event.respondWith(
