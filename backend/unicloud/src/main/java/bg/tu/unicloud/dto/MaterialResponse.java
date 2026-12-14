@@ -63,6 +63,9 @@ public class MaterialResponse {
             allowableValues = {"DRAFT", "SCHEDULED", "PUBLISHED"})
     private MaterialVisibility visibilityStatus;
 
+    @Schema(description = "Извлечен текст от обработения документ")
+    private String extractedText;
+
     @Schema(description = "Планирана дата за публикуване")
     private Instant publishAt;
 

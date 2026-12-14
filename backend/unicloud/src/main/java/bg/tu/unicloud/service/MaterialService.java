@@ -701,6 +701,7 @@ public class MaterialService {
                 .videoUrl(material.getVideoUrl())
                 .hidden(material.isHidden())
                 .visibilityStatus(material.getVisibilityStatus())
+                .extractedText(material.getExtractedText())
                 .publishAt(material.getPublishAt())
                 .updatedAt(material.getUpdatedAt())
                 .processingStatus(material.getProcessingStatus())

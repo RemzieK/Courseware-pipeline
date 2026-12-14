@@ -94,6 +94,7 @@ export default function MaterialReadStatus({ material, versions = [] }) {
   const [pending, setPending] = useState(false);
   const [online, setOnline] = useState(navigator.onLine);
   const [partnerDegraded, setPartnerDegraded] = useState(false);
+  const [signedMediaUrl, setSignedMediaUrl] = useState("");
 
   const canMarkAsRead = user?.role === "STUDENT" || user?.role === "ADMIN";
   const userId = user?.userId;
@@ -103,7 +104,6 @@ export default function MaterialReadStatus({ material, versions = [] }) {
     (version) => Number(version.versionNumber) === currentVersion
   );
 
-  const isVideo = material?.type === "VIDEO_LINK";
   const mimeType = currentVersionInfo?.mimeType || "";
   const fileName = currentVersionInfo?.fileName || "";
 
@@ -115,6 +115,52 @@ export default function MaterialReadStatus({ material, versions = [] }) {
   const videoUrl = material?.videoUrl || "";
   const safeVideoUrl = isSafeMediaUrl(videoUrl) ? videoUrl : "";
   const youtubeEmbedUrl = safeVideoUrl ? getYouTubeEmbedUrl(safeVideoUrl) : null;
+  const isUploadedVideo =
+    mimeType.toLowerCase().startsWith("video/") ||
+    fileName.toLowerCase().endsWith(".mp4");
+  const isVideo =
+    material?.type === "VIDEO_LINK" ||
+    isUploadedVideo;
+
+  useEffect(() => {
+    let active = true;
+    let refreshId = null;
+
+    async function loadSignedMediaUrl() {
+      if (!material?.id || (!isPdf && !isUploadedVideo)) {
+        setSignedMediaUrl("");
+        return;
+      }
+
+      try {
+        const response = await api.get(
+          `/materials/${material.id}/download-url`,
+          {
+            params: { version: currentVersion },
+            timeout: 3000,
+          }
+        );
+
+        if (active) {
+          setSignedMediaUrl(
+            isSafeMediaUrl(response.data?.downloadUrl)
+              ? response.data.downloadUrl
+              : ""
+          );
+        }
+      } catch {
+        if (active) setSignedMediaUrl("");
+      }
+    }
+
+    loadSignedMediaUrl();
+    refreshId = window.setInterval(loadSignedMediaUrl, 4 * 60 * 1000);
+
+    return () => {
+      active = false;
+      if (refreshId) window.clearInterval(refreshId);
+    };
+  }, [material?.id, currentVersion, isPdf, isUploadedVideo]);
 
   useEffect(() => {
     function handleOnline() {
@@ -482,11 +528,51 @@ export default function MaterialReadStatus({ material, versions = [] }) {
         </div>
       )}
 
-      {isVideo && !safeVideoUrl && (
-        <p role="alert">Няма валиден адрес за видео материала.</p>
+      {isVideo && !safeVideoUrl && isUploadedVideo && signedMediaUrl && (
+        <div className="material-video-player">
+          <video
+            className="material-video-element"
+            controls
+            playsInline
+            preload="metadata"
+            src={signedMediaUrl}
+          >
+            Браузърът не поддържа възпроизвеждане на това видео.
+          </video>
+        </div>
       )}
 
-      {!isVideo && (isPdf || mimeType || fileName) && (
+      {isVideo && !safeVideoUrl && (
+        <p role="alert">
+          {!isUploadedVideo
+            ? "Няма валиден адрес за видео материала."
+            : "Подписаният адрес за видеото се зарежда..."}
+        </p>
+      )}
+
+      {isPdf && signedMediaUrl && (
+        <div className="material-pdf">
+          <iframe
+            className="material-pdf-viewer"
+            src={signedMediaUrl}
+            title={`Преглед: ${material.title || "PDF документ"}`}
+            loading="lazy"
+          />
+          <button
+            type="button"
+            className="secondary-button material-file-link"
+            onClick={handleSignedDownload}
+          >
+            Отвори PDF в нов раздел
+          </button>
+        </div>
+      )}
+
+      {!isVideo && isPdf && !signedMediaUrl && (
+        <p role="status">Подписаният адрес за PDF прегледа се зарежда...</p>
+      )}
+
+      {!isVideo && !isPdf && (mimeType || fileName) && (
         <div className="material-file-link">
           <button
             type="button"
@@ -526,6 +612,13 @@ export default function MaterialReadStatus({ material, versions = [] }) {
               <><dt>Качен на</dt><dd>{new Date(currentVersionInfo.uploadedAt).toLocaleString("bg-BG")}</dd></>
             )}
           </dl>
+        </section>
+      )}
+
+      {material.extractedText && (
+        <section className="material-extracted-text">
+          <h3>Извлечен текст</h3>
+          <pre>{material.extractedText}</pre>
         </section>
       )}
     </section>
