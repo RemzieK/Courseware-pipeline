@@ -4,6 +4,7 @@ import { Link, useParams } from "react-router-dom";
 import api from "../services/api";
 import { useAuth } from "../context/AuthContext";
 import MaterialReadStatus from "../components/materials/MaterialReadStatus";
+import { openSignedMaterialDownload } from "../services/materialDownloads";
 
 const MAX_FILE_SIZE = 50 * 1024 * 1024;
 
@@ -308,6 +309,20 @@ function MaterialPage() {
     }
   }
 
+  async function handleSignedDownload(version) {
+    setError("");
+    setSuccess("");
+
+    try {
+      await openSignedMaterialDownload(materialId, version);
+    } catch (err) {
+      setError(
+        err.response?.data?.message ||
+          "Подписаният адрес за файла не можа да бъде издаден."
+      );
+    }
+  }
+
   if (loading) {
     return (
       <section className="page">
@@ -395,15 +410,17 @@ function MaterialPage() {
           </p>
         )}
 
-        {material.fileUrl && (
+        {material.type !== "VIDEO_LINK" && (
           <p>
-            <a
-              href={material.fileUrl}
-              target="_blank"
-              rel="noreferrer"
+            <button
+              type="button"
+              className="secondary-button"
+              onClick={() =>
+                handleSignedDownload(material.currentVersion)
+              }
             >
               Отвори текущия файл
-            </a>
+            </button>
           </p>
         )}
 
@@ -608,14 +625,16 @@ function MaterialPage() {
                   )}
                 </div>
 
-                {version.fileUrl && (
-                  <a
-                    href={version.fileUrl}
-                    target="_blank"
-                    rel="noreferrer"
+                {version.fileName && (
+                  <button
+                    type="button"
+                    className="secondary-button"
+                    onClick={() =>
+                      handleSignedDownload(version.versionNumber)
+                    }
                   >
                     Отвори
-                  </a>
+                  </button>
                 )}
               </li>
             ))}

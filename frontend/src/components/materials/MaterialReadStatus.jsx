@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useLocation } from "react-router-dom";
 import api from "../../services/api";
 import { useAuth } from "../../context/AuthContext";
+import { openSignedMaterialDownload } from "../../services/materialDownloads";
 
 function getCourses(responseData) {
   if (Array.isArray(responseData)) return responseData;
@@ -109,20 +110,26 @@ export default function MaterialReadStatus({ material, versions = [] }) {
   const isPdf =
     mimeType.toLowerCase().includes("pdf") ||
     fileName.toLowerCase().endsWith(".pdf") ||
-    material?.fileUrl?.toLowerCase().split("?")[0].endsWith(".pdf");
-
-  const versionFileUrl = currentVersionInfo?.fileUrl || material?.fileUrl || "";
-  const fallbackFileUrl = material?.id
-    ? `/api/v1/materials/${material.id}/file?version=${currentVersion}`
-    : "";
-
-  const fileUrl = isSafeMediaUrl(versionFileUrl)
-    ? versionFileUrl
-    : fallbackFileUrl;
+    material?.fileName?.toLowerCase().endsWith(".pdf");
 
   const videoUrl = material?.videoUrl || "";
   const safeVideoUrl = isSafeMediaUrl(videoUrl) ? videoUrl : "";
   const youtubeEmbedUrl = safeVideoUrl ? getYouTubeEmbedUrl(safeVideoUrl) : null;
+
+  async function handleSignedDownload() {
+    if (!material?.id) return;
+
+    setError("");
+
+    try {
+      await openSignedMaterialDownload(material.id, currentVersion);
+    } catch (err) {
+      setError(
+        err.response?.data?.message ||
+          "Подписаният адрес за файла не можа да бъде издаден."
+      );
+    }
+  }
 
   useEffect(() => {
     function handleOnline() {
@@ -459,34 +466,21 @@ export default function MaterialReadStatus({ material, versions = [] }) {
         <p role="alert">Няма валиден адрес за видео материала.</p>
       )}
 
-      {!isVideo && isPdf && fileUrl && (
-        <div className="material-pdf">
-          <iframe
-            className="material-pdf-viewer"
-            src={fileUrl}
-            title={`Преглед: ${material.title || "PDF документ"}`}
-            loading="lazy"
-          />
-          <a
-            href={fileUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="material-file-link"
-          >
-            Отвори PDF в нов раздел
-          </a>
-        </div>
-      )}
-
-      {!isVideo && !isPdf && versionFileUrl && (
+      {!isVideo && (isPdf || mimeType || fileName) && (
         <div className="material-file-link">
-          <a href={fileUrl} target="_blank" rel="noopener noreferrer">
-            Отвори или изтегли материала
-          </a>
+          <button
+            type="button"
+            className="secondary-button"
+            onClick={handleSignedDownload}
+          >
+            {isPdf
+              ? "Отвори PDF в нов раздел"
+              : "Отвори или изтегли материала"}
+          </button>
         </div>
       )}
 
-      {!isVideo && !material?.fileUrl && !versionFileUrl && (
+      {!isVideo && !mimeType && !fileName && (
         <p>За този материал няма прикачен файл.</p>
       )}
 

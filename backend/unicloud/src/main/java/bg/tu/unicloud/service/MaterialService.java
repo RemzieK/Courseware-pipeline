@@ -55,6 +55,7 @@ public class MaterialService {
     public static class DownloadFileResult {
         boolean redirect;
         String redirectUrl;
+        Instant expiresAt;
         Resource resource;
         MaterialVersion materialVersion;
     }
@@ -582,6 +583,7 @@ public class MaterialService {
             return DownloadFileResult.builder()
                     .redirect(true)
                     .redirectUrl(downloadUrl.get().url())
+                    .expiresAt(downloadUrl.get().expiresAt())
                     .materialVersion(materialVersion)
                     .build();
         }
