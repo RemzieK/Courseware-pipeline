@@ -171,7 +171,7 @@ public class CourseService {
         if (externalOfferingId == null
                 || !authenticatedUser.get().getCourses().contains(externalOfferingId)) {
             throw new AccessForbiddenException(
-                    "Достъпът до курса е ограничен само за записани студенти.");
+                    "Не сте записани в този курс.");
         }
     }
 

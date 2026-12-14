@@ -238,9 +238,17 @@ export default function MaterialReadStatus({ material, versions = [] }) {
       );
 
       setReadMark(mark || null);
-    } catch {
-      setPartnerDegraded(true);
-      setError("Не успяхме да заредим статуса на прочитане.");
+    } catch (requestError) {
+      if (requestError.response?.status === 403) {
+        setError(
+          requestError.response?.data?.message?.includes("записан")
+            ? "Не сте записани в този курс."
+            : "Нямате достъп до този материал."
+        );
+      } else {
+        setPartnerDegraded(true);
+        setError("Не успяхме да заредим статуса на прочитане.");
+      }
     } finally {
       setLoading(false);
     }
@@ -326,7 +334,7 @@ export default function MaterialReadStatus({ material, versions = [] }) {
       setPending(false);
       setError(
         event.detail.status === 403
-          ? "Нямате достъп до този материал."
+          ? "Не сте записани в този курс или нямате достъп до материала."
           : "Сървърът отказа да запази отметката."
       );
       loadReadStatus();
@@ -395,11 +403,15 @@ export default function MaterialReadStatus({ material, versions = [] }) {
           );
           writeQueue(userId, remaining);
           setPending(false);
-          setError(
-            status === 403
-              ? "Нямате достъп до този материал."
-              : "Сървърът отказа да запази отметката."
-          );
+          if (status === 403) {
+            setError(
+              requestError.response?.data?.message?.includes("записан")
+                ? "Не сте записани в този курс."
+                : "Нямате достъп до този материал."
+            );
+          } else {
+            setError("Сървърът отказа да запази отметката.");
+          }
           void loadReadStatus();
         } else {
           setPartnerDegraded(true);
@@ -421,10 +433,18 @@ export default function MaterialReadStatus({ material, versions = [] }) {
       if (status === 502 || status === 503 || status === 504) {
         setPartnerDegraded(true);
       }
-      setError(
-        err.response?.data?.message ||
-          "Подписаният адрес за файла не можа да бъде издаден."
-      );
+      if (status === 403) {
+        setError(
+          err.response?.data?.message?.includes("записан")
+            ? "Не сте записани в този курс."
+            : "Нямате достъп до този материал."
+        );
+      } else {
+        setError(
+          err.response?.data?.message ||
+            "Подписаният адрес за файла не можа да бъде издаден."
+        );
+      }
     }
   }
 

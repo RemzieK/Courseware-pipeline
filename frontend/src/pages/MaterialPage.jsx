@@ -147,10 +147,18 @@ function MaterialPage() {
         await loadMaterial(controller.signal);
       } catch (err) {
         if (err.code !== "ERR_CANCELED" && active) {
-          setError(
-            err.response?.data?.message ||
-              "Материалът не може да бъде зареден."
-          );
+          if (err.response?.status === 403) {
+            setError(
+              err.response?.data?.message?.includes("записан")
+                ? "Не сте записани в този курс."
+                : "Нямате достъп до този материал."
+            );
+          } else {
+            setError(
+              err.response?.data?.message ||
+                "Материалът не може да бъде зареден."
+            );
+          }
         }
       } finally {
         if (active) {

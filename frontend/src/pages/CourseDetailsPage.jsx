@@ -151,10 +151,20 @@ function CourseDetailsPage() {
         }
       } catch (err) {
         if (err.code !== "ERR_CANCELED" && active) {
-          setError(
-            err.response?.data?.message ||
-              "Данните за курса не могат да бъдат заредени."
-          );
+          const status = err.response?.status;
+          const message = err.response?.data?.message;
+
+          if (status === 403) {
+            setError(
+              message?.includes("записан")
+                ? "Не сте записани в този курс."
+                : "Нямате достъп до този курс."
+            );
+          } else {
+            setError(
+              message || "Данните за курса не могат да бъдат заредени."
+            );
+          }
         }
       } finally {
         if (active) {
