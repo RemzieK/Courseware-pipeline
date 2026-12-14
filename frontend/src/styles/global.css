@@ -1262,6 +1262,29 @@ button {
   background: #fee2e2;
 }
 
+.status-draft {
+  color: #475569;
+  background: #e2e8f0;
+}
+
+.status-scheduled {
+  color: #9a3412;
+  background: #ffedd5;
+}
+
+.material-visibility {
+  display: grid;
+  gap: 12px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+
+.material-visibility legend {
+  padding: 0 6px;
+  font-weight: 700;
+}
+
 .status-unknown {
   color: var(--muted);
   background: var(--line);

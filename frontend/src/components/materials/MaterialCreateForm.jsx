@@ -22,7 +22,8 @@ function MaterialCreateForm({ lessonId, onCreated, onCancel }) {
   const [tags, setTags] = useState("");
   const [videoUrl, setVideoUrl] = useState("");
   const [file, setFile] = useState(null);
-  const [hidden, setHidden] = useState(false);
+  const [visibilityStatus, setVisibilityStatus] = useState("PUBLISHED");
+  const [publishAt, setPublishAt] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
 
@@ -42,6 +43,19 @@ function MaterialCreateForm({ lessonId, onCreated, onCancel }) {
 
     if (type !== "VIDEO_LINK" && !file) {
       setError("Изберете файл за качване.");
+      return;
+    }
+
+    if (visibilityStatus === "SCHEDULED" && !publishAt) {
+      setError("Изберете дата и час за планираната публикация.");
+      return;
+    }
+
+    if (
+      visibilityStatus === "SCHEDULED" &&
+      new Date(publishAt).getTime() <= Date.now()
+    ) {
+      setError("Датата за публикуване трябва да е в бъдеще.");
       return;
     }
 
@@ -70,7 +84,11 @@ function MaterialCreateForm({ lessonId, onCreated, onCancel }) {
         .split(",")
         .map((tag) => tag.trim())
         .filter(Boolean),
-      hidden,
+      visibilityStatus,
+      publishAt:
+        visibilityStatus === "SCHEDULED"
+          ? new Date(publishAt).toISOString()
+          : null,
     };
 
     formData.append(
@@ -186,14 +204,31 @@ function MaterialCreateForm({ lessonId, onCreated, onCancel }) {
         </label>
       )}
 
-      <label className="material-checkbox">
-        <input
-          type="checkbox"
-          checked={hidden}
-          onChange={(event) => setHidden(event.target.checked)}
-        />
-        Скрит материал
-      </label>
+      <fieldset className="material-visibility">
+        <legend>Видимост</legend>
+        <label>
+          <select
+            value={visibilityStatus}
+            onChange={(event) => setVisibilityStatus(event.target.value)}
+          >
+            <option value="DRAFT">Чернова — скрит за студенти</option>
+            <option value="PUBLISHED">Публикувай сега</option>
+            <option value="SCHEDULED">Публикувай на дата</option>
+          </select>
+        </label>
+
+        {visibilityStatus === "SCHEDULED" && (
+          <label>
+            Дата и час на публикуване *
+            <input
+              type="datetime-local"
+              value={publishAt}
+              onChange={(event) => setPublishAt(event.target.value)}
+              required
+            />
+          </label>
+        )}
+      </fieldset>
 
       {error && <p className="material-form-error" role="alert">{error}</p>}
 

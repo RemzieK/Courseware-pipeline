@@ -37,6 +37,29 @@ function getStatusClass(status) {
   return classes[status] || "status-unknown";
 }
 
+function getVisibilityStatus(material) {
+  if (material?.visibilityStatus) {
+    return String(material.visibilityStatus).toUpperCase();
+  }
+  return material?.hidden ? "DRAFT" : "PUBLISHED";
+}
+
+function getVisibilityLabel(status) {
+  return {
+    DRAFT: "Чернова",
+    SCHEDULED: "Планиран",
+    PUBLISHED: "Публикуван",
+  }[status] || "Няма информация";
+}
+
+function getVisibilityClass(status) {
+  return {
+    DRAFT: "status-draft",
+    SCHEDULED: "status-scheduled",
+    PUBLISHED: "status-published",
+  }[status] || "status-unknown";
+}
+
 function getRejectionMessage(material) {
   return (
     material?.rejectionReason ||
@@ -290,6 +313,8 @@ function CourseDetailsPage() {
                         <ul className="material-list">
                           {visibleMaterials.map((material) => {
                             const status = getMaterialStatus(material);
+                            const visibilityStatus =
+                              getVisibilityStatus(material);
                             const rejectionMessage =
                               getRejectionMessage(material);
 
@@ -308,11 +333,26 @@ function CourseDetailsPage() {
                                   </span>
 
                                   {canManageMaterials && (
-                                    <span
-                                      className={`material-status-badge ${getStatusClass(status)}`}
-                                    >
-                                      {getStatusLabel(status)}
-                                    </span>
+                                    <>
+                                      <span
+                                        className={`material-status-badge ${getVisibilityClass(visibilityStatus)}`}
+                                      >
+                                        {getVisibilityLabel(visibilityStatus)}
+                                      </span>
+                                      {visibilityStatus === "SCHEDULED" &&
+                                        material.publishAt && (
+                                          <span className="muted">
+                                            {new Date(
+                                              material.publishAt
+                                            ).toLocaleString("bg-BG")}
+                                          </span>
+                                        )}
+                                      <span
+                                        className={`material-status-badge ${getStatusClass(status)}`}
+                                      >
+                                        {getStatusLabel(status)}
+                                      </span>
+                                    </>
                                   )}
                                 </div>
 
