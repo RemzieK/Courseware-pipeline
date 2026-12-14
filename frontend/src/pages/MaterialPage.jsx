@@ -163,13 +163,23 @@ function MaterialPage() {
       try {
         const response = await api.get(`/materials/${materialId}`, {
           signal: controller.signal,
+          params: { _: Date.now() },
+          timeout: 3000,
         });
 
         if (active) {
+          const nextStatus = getMaterialStatus(response.data);
           setMaterial((current) => ({
             ...current,
             ...response.data,
           }));
+
+          if (
+            nextStatus === "PUBLISHED" ||
+            nextStatus === "REJECTED"
+          ) {
+            window.clearInterval(intervalId);
+          }
         }
       } catch (err) {
         if (err.code !== "ERR_CANCELED") {

@@ -78,7 +78,7 @@ async function loadLessonMaterials(modules, signal) {
           try {
             const response = await api.get(
               `/lessons/${lesson.id}/materials`,
-              { signal }
+              { signal, params: { _: Date.now() }, timeout: 3000 }
             );
 
             return {

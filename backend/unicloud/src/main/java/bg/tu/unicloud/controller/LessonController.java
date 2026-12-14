@@ -77,7 +77,7 @@ public class LessonController {
     public ResponseEntity<List<MaterialResponse>> getMaterialsByLesson(@PathVariable UUID lessonId) {
         List<MaterialResponse> response = materialService.getMaterialsByLesson(lessonId);
         return ResponseEntity.ok()
-                .cacheControl(CacheControl.maxAge(60, TimeUnit.SECONDS).cachePublic())
+                .cacheControl(CacheControl.noStore().cachePrivate())
                 .body(response);
     }
 

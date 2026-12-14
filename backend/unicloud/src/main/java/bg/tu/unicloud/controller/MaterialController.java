@@ -51,7 +51,7 @@ public class MaterialController {
     public ResponseEntity<MaterialResponse> getMaterialById(@PathVariable UUID materialId) {
         MaterialResponse response = materialService.getMaterialById(materialId);
         return ResponseEntity.ok()
-                .cacheControl(CacheControl.maxAge(60, TimeUnit.SECONDS).cachePublic())
+                .cacheControl(CacheControl.noStore().cachePrivate())
                 .body(response);
     }
 

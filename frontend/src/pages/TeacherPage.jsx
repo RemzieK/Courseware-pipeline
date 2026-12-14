@@ -359,7 +359,7 @@ function TeacherPage() {
           description: null,
           tags: [],
           hidden: false,
-          visibilityStatus: "PUBLISHED",
+          visibilityStatus: "DRAFT",
           publishAt: null,
           fileUrl: null,
           fileName: selectedFile.name,
@@ -398,6 +398,12 @@ function TeacherPage() {
           mimeType,
         }
       );
+
+      await api.patch(`/materials/${materialId}`, {
+        hidden: false,
+        visibilityStatus: "PUBLISHED",
+        publishAt: null,
+      });
 
       setUploadProgress(100);
       setSuccess("Файлът беше качен и потвърден успешно.");
