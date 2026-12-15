@@ -4,6 +4,7 @@ import { Link, useParams } from "react-router-dom";
 import api from "../services/api";
 import { useAuth } from "../context/AuthContext";
 import MaterialReadStatus from "../components/materials/MaterialReadStatus";
+import { openSignedMaterialDownload } from "../services/materialDownloads";
 
 const MAX_FILE_SIZE = 50 * 1024 * 1024;
 
@@ -60,6 +61,31 @@ function getRejectionMessage(material) {
   );
 }
 
+function getVisibilityStatus(material) {
+  if (material?.visibilityStatus) {
+    return String(material.visibilityStatus).toUpperCase();
+  }
+  return material?.hidden ? "DRAFT" : "PUBLISHED";
+}
+
+function getVisibilityLabel(status) {
+  return {
+    DRAFT: "Чернова",
+    SCHEDULED: "Планиран",
+    PUBLISHED: "Публикуван",
+  }[status] || "Няма информация";
+}
+
+function toDatetimeLocal(isoValue) {
+  if (!isoValue) return "";
+  const date = new Date(isoValue);
+  if (Number.isNaN(date.getTime())) return "";
+  const offset = date.getTimezoneOffset();
+  return new Date(date.getTime() - offset * 60 * 1000)
+    .toISOString()
+    .slice(0, 16);
+}
+
 function MaterialPage() {
   const { materialId } = useParams();
   const { user } = useAuth();
@@ -78,7 +104,8 @@ function MaterialPage() {
   const [description, setDescription] = useState("");
   const [tags, setTags] = useState("");
   const [videoUrl, setVideoUrl] = useState("");
-  const [hidden, setHidden] = useState(false);
+  const [visibilityStatus, setVisibilityStatus] = useState("PUBLISHED");
+  const [publishAt, setPublishAt] = useState("");
 
   const [newVersionFile, setNewVersionFile] = useState(null);
   const [saving, setSaving] = useState(false);
@@ -102,7 +129,10 @@ function MaterialPage() {
     setDescription(data.description ?? "");
     setTags((data.tags ?? []).join(", "));
     setVideoUrl(data.videoUrl ?? "");
-    setHidden(Boolean(data.hidden));
+    setVisibilityStatus(
+      data.visibilityStatus || (data.hidden ? "DRAFT" : "PUBLISHED")
+    );
+    setPublishAt(toDatetimeLocal(data.publishAt));
   }
 
   useEffect(() => {
@@ -117,10 +147,18 @@ function MaterialPage() {
         await loadMaterial(controller.signal);
       } catch (err) {
         if (err.code !== "ERR_CANCELED" && active) {
-          setError(
-            err.response?.data?.message ||
-              "Материалът не може да бъде зареден."
-          );
+          if (err.response?.status === 403) {
+            setError(
+              err.response?.data?.message?.includes("записан")
+                ? "Не сте записани в този курс."
+                : "Нямате достъп до този материал."
+            );
+          } else {
+            setError(
+              err.response?.data?.message ||
+                "Материалът не може да бъде зареден."
+            );
+          }
         }
       } finally {
         if (active) {
@@ -133,13 +171,23 @@ function MaterialPage() {
       try {
         const response = await api.get(`/materials/${materialId}`, {
           signal: controller.signal,
+          params: { _: Date.now() },
+          timeout: 3000,
         });
 
         if (active) {
+          const nextStatus = getMaterialStatus(response.data);
           setMaterial((current) => ({
             ...current,
             ...response.data,
           }));
+
+          if (
+            nextStatus === "PUBLISHED" ||
+            nextStatus === "REJECTED"
+          ) {
+            window.clearInterval(intervalId);
+          }
         }
       } catch (err) {
         if (err.code !== "ERR_CANCELED") {
@@ -169,6 +217,19 @@ function MaterialPage() {
       return;
     }
 
+    if (visibilityStatus === "SCHEDULED" && !publishAt) {
+      setError("Изберете дата и час за планираната публикация.");
+      return;
+    }
+
+    if (
+      visibilityStatus === "SCHEDULED" &&
+      new Date(publishAt).getTime() <= Date.now()
+    ) {
+      setError("Датата за публикуване трябва да е в бъдеще.");
+      return;
+    }
+
     try {
       setSaving(true);
 
@@ -181,7 +242,12 @@ function MaterialPage() {
           .split(",")
           .map((tag) => tag.trim())
           .filter(Boolean),
-        hidden,
+        hidden: visibilityStatus !== "PUBLISHED",
+        visibilityStatus,
+        publishAt:
+          visibilityStatus === "SCHEDULED"
+            ? new Date(publishAt).toISOString()
+            : null,
       };
 
       const response = await api.patch(
@@ -261,6 +327,20 @@ function MaterialPage() {
     }
   }
 
+  async function handleSignedDownload(version) {
+    setError("");
+    setSuccess("");
+
+    try {
+      await openSignedMaterialDownload(materialId, version);
+    } catch (err) {
+      setError(
+        err.response?.data?.message ||
+          "Подписаният адрес за файла не можа да бъде издаден."
+      );
+    }
+  }
+
   if (loading) {
     return (
       <section className="page">
@@ -290,6 +370,7 @@ function MaterialPage() {
 
   const processingStatus = getMaterialStatus(material);
   const rejectionMessage = getRejectionMessage(material);
+  const visibilityStatusValue = getVisibilityStatus(material);
 
   return (
     <section className="page">
@@ -347,15 +428,17 @@ function MaterialPage() {
           </p>
         )}
 
-        {material.fileUrl && (
+        {material.type !== "VIDEO_LINK" && (
           <p>
-            <a
-              href={material.fileUrl}
-              target="_blank"
-              rel="noreferrer"
+            <button
+              type="button"
+              className="secondary-button"
+              onClick={() =>
+                handleSignedDownload(material.currentVersion)
+              }
             >
               Отвори текущия файл
-            </a>
+            </button>
           </p>
         )}
 
@@ -363,9 +446,21 @@ function MaterialPage() {
           Текуща версия: {material.currentVersion}
         </p>
 
-        <p className="muted">
-          Видимост: {material.hidden ? "Скрит" : "Видим"}
-        </p>
+        <div className="material-processing-status">
+          <strong>Видимост:</strong>
+          <span
+            className={`material-status-badge status-${visibilityStatusValue.toLowerCase()}`}
+          >
+            {getVisibilityLabel(visibilityStatusValue)}
+          </span>
+        </div>
+
+        {visibilityStatusValue === "SCHEDULED" && material.publishAt && (
+          <p className="muted">
+            Ще бъде публикуван на:{" "}
+            {new Date(material.publishAt).toLocaleString("bg-BG")}
+          </p>
+        )}
 
         {canManageMaterial && (
           <>
@@ -436,16 +531,41 @@ function MaterialPage() {
                   </label>
                 )}
 
-                <label className="material-checkbox">
-                  <input
-                    type="checkbox"
-                    checked={hidden}
-                    onChange={(event) =>
-                      setHidden(event.target.checked)
-                    }
-                  />
-                  Скрит материал
-                </label>
+                <fieldset className="material-visibility">
+                  <legend>Видимост</legend>
+                  <label>
+                    <select
+                      value={visibilityStatus}
+                      onChange={(event) =>
+                        setVisibilityStatus(event.target.value)
+                      }
+                    >
+                      <option value="DRAFT">
+                        Чернова — скрит за студенти
+                      </option>
+                      <option value="PUBLISHED">
+                        Публикувай сега
+                      </option>
+                      <option value="SCHEDULED">
+                        Публикувай на дата
+                      </option>
+                    </select>
+                  </label>
+
+                  {visibilityStatus === "SCHEDULED" && (
+                    <label>
+                      Дата и час на публикуване *
+                      <input
+                        type="datetime-local"
+                        value={publishAt}
+                        onChange={(event) =>
+                          setPublishAt(event.target.value)
+                        }
+                        required
+                      />
+                    </label>
+                  )}
+                </fieldset>
 
                 <button type="submit" disabled={saving}>
                   {saving ? "Запазване..." : "Запази промените"}
@@ -523,14 +643,16 @@ function MaterialPage() {
                   )}
                 </div>
 
-                {version.fileUrl && (
-                  <a
-                    href={version.fileUrl}
-                    target="_blank"
-                    rel="noreferrer"
+                {version.fileName && (
+                  <button
+                    type="button"
+                    className="secondary-button"
+                    onClick={() =>
+                      handleSignedDownload(version.versionNumber)
+                    }
                   >
                     Отвори
-                  </a>
+                  </button>
                 )}
               </li>
             ))}

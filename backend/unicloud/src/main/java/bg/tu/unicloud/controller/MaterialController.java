@@ -9,6 +9,8 @@ import bg.tu.unicloud.dto.MaterialVersionCreateRequest;
 import bg.tu.unicloud.dto.MaterialVersionResponse;
 import bg.tu.unicloud.dto.PresignedUploadRequest;
 import bg.tu.unicloud.dto.PresignedUploadResponse;
+import bg.tu.unicloud.dto.PresignedDownloadResponse;
+import bg.tu.unicloud.exception.BadRequestException;
 import bg.tu.unicloud.model.MaterialVersion;
 import bg.tu.unicloud.service.MaterialService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -49,7 +51,7 @@ public class MaterialController {
     public ResponseEntity<MaterialResponse> getMaterialById(@PathVariable UUID materialId) {
         MaterialResponse response = materialService.getMaterialById(materialId);
         return ResponseEntity.ok()
-                .cacheControl(CacheControl.maxAge(60, TimeUnit.SECONDS).cachePublic())
+                .cacheControl(CacheControl.noStore().cachePrivate())
                 .body(response);
     }
 
@@ -126,6 +128,30 @@ public class MaterialController {
         return ResponseEntity.ok()
                 .cacheControl(CacheControl.maxAge(60, TimeUnit.SECONDS).cachePublic())
                 .body(response);
+    }
+
+    @GetMapping("/{materialId}/download-url")
+    @Operation(summary = "Издаване на краткотраен подписан адрес за теглене",
+            description = "Проверява правата и връща подписан адрес за максимум 5 минути.")
+    @ApiResponse(responseCode = "200", description = "Подписаният адрес е издаден")
+    @StandardApiResponses
+    public ResponseEntity<PresignedDownloadResponse> getDownloadUrl(
+            @PathVariable UUID materialId,
+            @RequestParam(required = false) Integer version) {
+        MaterialService.DownloadFileResult result =
+                materialService.downloadFile(materialId, version);
+
+        if (!result.isRedirect() || result.getRedirectUrl() == null) {
+            throw new BadRequestException(
+                    "Издаването на подписан адрес изисква S3-съвместимо хранилище.");
+        }
+
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(new PresignedDownloadResponse(
+                        result.getRedirectUrl(),
+                        result.getExpiresAt(),
+                        result.getMaterialVersion().getFileName()));
     }
 
     @GetMapping("/{materialId}/file")

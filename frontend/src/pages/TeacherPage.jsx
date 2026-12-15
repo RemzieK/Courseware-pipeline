@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import api from "../services/api";
 import { useAuth } from "../context/AuthContext";
+import { uploadFileToSignedUrl } from "../services/storageUpload";
 
 const MAX_FILE_SIZE = 100 * 1024 * 1024;
 
@@ -58,6 +59,8 @@ function TeacherPage() {
 
   const [selectedFile, setSelectedFile] = useState(null);
   const [selectedLessonId, setSelectedLessonId] = useState("");
+  const [uploadProgress, setUploadProgress] = useState(0);
+  const [uploading, setUploading] = useState(false);
 
   const modules = useMemo(
     () => courseDetails?.modules || [],
@@ -284,6 +287,7 @@ function TeacherPage() {
 
     setError("");
     setSuccess("");
+    setUploadProgress(0);
 
     if (!file) {
       setSelectedFile(null);
@@ -298,6 +302,118 @@ function TeacherPage() {
     }
 
     setSelectedFile(file);
+  }
+
+  function getMaterialType(file) {
+    const name = file.name.toLowerCase();
+    if (file.type.startsWith("video/") || name.endsWith(".mp4")) {
+      return "VIDEO_LINK";
+    }
+    if (name.endsWith(".ppt") || name.endsWith(".pptx")) {
+      return "PRESENTATION";
+    }
+    return "NOTES";
+  }
+
+  function getMimeType(file) {
+    if (file.type) return file.type;
+
+    const extension = file.name.split(".").pop()?.toLowerCase();
+    const mimeTypes = {
+      pdf: "application/pdf",
+      ppt: "application/vnd.ms-powerpoint",
+      pptx: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+      doc: "application/msword",
+      docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+      mp4: "video/mp4",
+      png: "image/png",
+      jpg: "image/jpeg",
+      jpeg: "image/jpeg",
+    };
+
+    return mimeTypes[extension] || "application/octet-stream";
+  }
+
+  async function handleSignedUpload() {
+    if (!selectedLessonId) {
+      setError("Първо избери занятие.");
+      return;
+    }
+    if (!selectedFile) {
+      setError("Първо избери файл.");
+      return;
+    }
+
+    setError("");
+    setSuccess("");
+    setUploading(true);
+    setUploadProgress(0);
+
+    try {
+      const mimeType = getMimeType(selectedFile);
+      const materialResponse = await api.post(
+        `/lessons/${selectedLessonId}/materials`,
+        {
+          type: getMaterialType(selectedFile),
+          title: selectedFile.name,
+          description: null,
+          tags: [],
+          hidden: false,
+          visibilityStatus: "DRAFT",
+          publishAt: null,
+          fileUrl: null,
+          fileName: selectedFile.name,
+          mimeType,
+          fileSizeBytes: selectedFile.size,
+          fileHash: null,
+        }
+      );
+
+      const materialId = materialResponse.data.id;
+      if (!materialId) {
+        throw new Error("Сървърът не върна идентификатор на материала.");
+      }
+
+      const uploadUrlResponse = await api.post(
+        `/materials/${materialId}/upload-url`,
+        {
+          fileName: selectedFile.name,
+          mimeType,
+          fileSizeBytes: selectedFile.size,
+        }
+      );
+
+      await uploadFileToSignedUrl(
+        selectedFile,
+        uploadUrlResponse.data.uploadUrl,
+        setUploadProgress,
+        { "Content-Type": mimeType }
+      );
+
+      await api.post(
+        `/materials/${materialId}/complete-upload`,
+        {
+          objectKey: uploadUrlResponse.data.objectKey,
+          fileName: selectedFile.name,
+          mimeType,
+        }
+      );
+
+      await api.patch(`/materials/${materialId}`, {
+        hidden: false,
+        visibilityStatus: "PUBLISHED",
+        publishAt: null,
+      });
+
+      setUploadProgress(100);
+      setSuccess("Файлът беше качен и потвърден успешно.");
+      setSelectedFile(null);
+      await loadCourseDetails(selectedCourseId);
+    } catch (requestError) {
+      setError(`Неуспешно качване: ${getErrorMessage(requestError)}`);
+    } finally {
+      setUploading(false);
+    }
   }
 
   const canManage =
@@ -622,16 +738,20 @@ function TeacherPage() {
               <div className="teacher-upload-progress-track">
                 <div
                   className="teacher-upload-progress-fill"
-                  style={{ width: "0%" }}
+                  style={{ width: `${uploadProgress}%` }}
                 />
               </div>
-              <span>0%</span>
+              <span>{uploadProgress}%</span>
             </div>
 
-            <div className="teacher-upload-pending">
-              Изборът на файл е готов. Реалното качване и индикаторът за прогрес
-              ще се активират след интеграцията със signed-upload API от UC-65.
-            </div>
+            <button
+              type="button"
+              className="teacher-primary-button"
+              onClick={handleSignedUpload}
+              disabled={!selectedLessonId || !selectedFile || uploading}
+            >
+              {uploading ? "Качване..." : "Качи директно"}
+            </button>
           </div>
         </section>
       </div>

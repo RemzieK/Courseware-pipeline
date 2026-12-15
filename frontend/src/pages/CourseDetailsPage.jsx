@@ -37,6 +37,29 @@ function getStatusClass(status) {
   return classes[status] || "status-unknown";
 }
 
+function getVisibilityStatus(material) {
+  if (material?.visibilityStatus) {
+    return String(material.visibilityStatus).toUpperCase();
+  }
+  return material?.hidden ? "DRAFT" : "PUBLISHED";
+}
+
+function getVisibilityLabel(status) {
+  return {
+    DRAFT: "Чернова",
+    SCHEDULED: "Планиран",
+    PUBLISHED: "Публикуван",
+  }[status] || "Няма информация";
+}
+
+function getVisibilityClass(status) {
+  return {
+    DRAFT: "status-draft",
+    SCHEDULED: "status-scheduled",
+    PUBLISHED: "status-published",
+  }[status] || "status-unknown";
+}
+
 function getRejectionMessage(material) {
   return (
     material?.rejectionReason ||
@@ -55,7 +78,7 @@ async function loadLessonMaterials(modules, signal) {
           try {
             const response = await api.get(
               `/lessons/${lesson.id}/materials`,
-              { signal }
+              { signal, params: { _: Date.now() }, timeout: 3000 }
             );
 
             return {
@@ -128,10 +151,20 @@ function CourseDetailsPage() {
         }
       } catch (err) {
         if (err.code !== "ERR_CANCELED" && active) {
-          setError(
-            err.response?.data?.message ||
-              "Данните за курса не могат да бъдат заредени."
-          );
+          const status = err.response?.status;
+          const message = err.response?.data?.message;
+
+          if (status === 403) {
+            setError(
+              message?.includes("записан")
+                ? "Не сте записани в този курс."
+                : "Нямате достъп до този курс."
+            );
+          } else {
+            setError(
+              message || "Данните за курса не могат да бъдат заредени."
+            );
+          }
         }
       } finally {
         if (active) {
@@ -290,6 +323,8 @@ function CourseDetailsPage() {
                         <ul className="material-list">
                           {visibleMaterials.map((material) => {
                             const status = getMaterialStatus(material);
+                            const visibilityStatus =
+                              getVisibilityStatus(material);
                             const rejectionMessage =
                               getRejectionMessage(material);
 
@@ -308,11 +343,26 @@ function CourseDetailsPage() {
                                   </span>
 
                                   {canManageMaterials && (
-                                    <span
-                                      className={`material-status-badge ${getStatusClass(status)}`}
-                                    >
-                                      {getStatusLabel(status)}
-                                    </span>
+                                    <>
+                                      <span
+                                        className={`material-status-badge ${getVisibilityClass(visibilityStatus)}`}
+                                      >
+                                        {getVisibilityLabel(visibilityStatus)}
+                                      </span>
+                                      {visibilityStatus === "SCHEDULED" &&
+                                        material.publishAt && (
+                                          <span className="muted">
+                                            {new Date(
+                                              material.publishAt
+                                            ).toLocaleString("bg-BG")}
+                                          </span>
+                                        )}
+                                      <span
+                                        className={`material-status-badge ${getStatusClass(status)}`}
+                                      >
+                                        {getStatusLabel(status)}
+                                      </span>
+                                    </>
                                   )}
                                 </div>
 
@@ -356,6 +406,7 @@ function CourseDetailsPage() {
                           {activeLessonId === lesson.id && (
                             <MaterialCreateForm
                               lessonId={lesson.id}
+                              courseId={course.id}
                               onCreated={(material) =>
                                 handleMaterialCreated(lesson.id, material)
                               }

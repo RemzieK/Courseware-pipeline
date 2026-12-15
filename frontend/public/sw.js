@@ -1,5 +1,5 @@
 
-const CACHE_NAME = "unicloud-app-v3";
+const CACHE_NAME = "unicloud-app-v4";
 const APP_SHELL = [
   "/",
   "/index.html",
@@ -62,6 +62,9 @@ self.addEventListener("fetch", (event) => {
 
   if (url.origin !== self.location.origin) return;
   if (url.pathname.startsWith("/api/")) return;
+  if (/^\/materials\/[^/]+\/(file|download-url)$/.test(url.pathname)) {
+    return;
+  }
 
   if (request.mode === "navigate") {
     event.respondWith(
@@ -89,7 +92,12 @@ self.addEventListener("fetch", (event) => {
       if (cached) return cached;
 
       try {
-        return await fetch(request);
+        const response = await fetch(request);
+        if (response.ok) {
+          const cache = await caches.open(CACHE_NAME);
+          await cache.put(request, response.clone());
+        }
+        return response;
       } catch {
         return new Response("", { status: 503 });
       }

@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useLocation } from "react-router-dom";
 import api from "../../services/api";
 import { useAuth } from "../../context/AuthContext";
+import { openSignedMaterialDownload } from "../../services/materialDownloads";
 
 function getCourses(responseData) {
   if (Array.isArray(responseData)) return responseData;
@@ -89,10 +90,11 @@ export default function MaterialReadStatus({ material, versions = [] }) {
   const [courseId, setCourseId] = useState(location.state?.courseId || null);
   const [readMark, setReadMark] = useState(null);
   const [loading, setLoading] = useState(true);
-  const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);
   const [online, setOnline] = useState(navigator.onLine);
+  const [partnerDegraded, setPartnerDegraded] = useState(false);
+  const [signedMediaUrl, setSignedMediaUrl] = useState("");
 
   const canMarkAsRead = user?.role === "STUDENT" || user?.role === "ADMIN";
   const userId = user?.userId;
@@ -102,27 +104,63 @@ export default function MaterialReadStatus({ material, versions = [] }) {
     (version) => Number(version.versionNumber) === currentVersion
   );
 
-  const isVideo = material?.type === "VIDEO_LINK";
   const mimeType = currentVersionInfo?.mimeType || "";
   const fileName = currentVersionInfo?.fileName || "";
 
   const isPdf =
     mimeType.toLowerCase().includes("pdf") ||
     fileName.toLowerCase().endsWith(".pdf") ||
-    material?.fileUrl?.toLowerCase().split("?")[0].endsWith(".pdf");
-
-  const versionFileUrl = currentVersionInfo?.fileUrl || material?.fileUrl || "";
-  const fallbackFileUrl = material?.id
-    ? `/api/v1/materials/${material.id}/file?version=${currentVersion}`
-    : "";
-
-  const fileUrl = isSafeMediaUrl(versionFileUrl)
-    ? versionFileUrl
-    : fallbackFileUrl;
+    material?.fileName?.toLowerCase().endsWith(".pdf");
 
   const videoUrl = material?.videoUrl || "";
   const safeVideoUrl = isSafeMediaUrl(videoUrl) ? videoUrl : "";
   const youtubeEmbedUrl = safeVideoUrl ? getYouTubeEmbedUrl(safeVideoUrl) : null;
+  const isUploadedVideo =
+    mimeType.toLowerCase().startsWith("video/") ||
+    fileName.toLowerCase().endsWith(".mp4");
+  const isVideo =
+    material?.type === "VIDEO_LINK" ||
+    isUploadedVideo;
+
+  useEffect(() => {
+    let active = true;
+    let refreshId = null;
+
+    async function loadSignedMediaUrl() {
+      if (!material?.id || (!isPdf && !isUploadedVideo)) {
+        setSignedMediaUrl("");
+        return;
+      }
+
+      try {
+        const response = await api.get(
+          `/materials/${material.id}/download-url`,
+          {
+            params: { version: currentVersion },
+            timeout: 3000,
+          }
+        );
+
+        if (active) {
+          setSignedMediaUrl(
+            isSafeMediaUrl(response.data?.downloadUrl)
+              ? response.data.downloadUrl
+              : ""
+          );
+        }
+      } catch {
+        if (active) setSignedMediaUrl("");
+      }
+    }
+
+    loadSignedMediaUrl();
+    refreshId = window.setInterval(loadSignedMediaUrl, 4 * 60 * 1000);
+
+    return () => {
+      active = false;
+      if (refreshId) window.clearInterval(refreshId);
+    };
+  }, [material?.id, currentVersion, isPdf, isUploadedVideo]);
 
   useEffect(() => {
     function handleOnline() {
@@ -191,15 +229,26 @@ export default function MaterialReadStatus({ material, versions = [] }) {
     setError("");
 
     try {
-      const response = await api.get(`/courses/${courseId}/progress`);
+      const response = await api.get(`/courses/${courseId}/progress`, {
+        timeout: 3000,
+      });
       const marks = response.data?.readMarks || [];
       const mark = marks.find(
         (item) => String(item.materialId) === String(material.id)
       );
 
       setReadMark(mark || null);
-    } catch {
-      setError("Не успяхме да заредим статуса на прочитане.");
+    } catch (requestError) {
+      if (requestError.response?.status === 403) {
+        setError(
+          requestError.response?.data?.message?.includes("записан")
+            ? "Не сте записани в този курс."
+            : "Нямате достъп до този материал."
+        );
+      } else {
+        setPartnerDegraded(true);
+        setError("Не успяхме да заредим статуса на прочитане.");
+      }
     } finally {
       setLoading(false);
     }
@@ -238,9 +287,13 @@ export default function MaterialReadStatus({ material, versions = [] }) {
     for (const item of currentQueue) {
       try {
         if (item.action === "READ") {
-          await api.put(`/materials/${item.materialId}/read`);
+          await api.put(`/materials/${item.materialId}/read`, null, {
+            timeout: 1500,
+          });
         } else {
-          await api.delete(`/materials/${item.materialId}/read`);
+          await api.delete(`/materials/${item.materialId}/read`, {
+            timeout: 1500,
+          });
         }
       } catch (requestError) {
         const status = requestError.response?.status;
@@ -281,7 +334,7 @@ export default function MaterialReadStatus({ material, versions = [] }) {
       setPending(false);
       setError(
         event.detail.status === 403
-          ? "Нямате достъп до този материал."
+          ? "Не сте записани в този курс или нямате достъп до материала."
           : "Сървърът отказа да запази отметката."
       );
       loadReadStatus();
@@ -294,7 +347,7 @@ export default function MaterialReadStatus({ material, versions = [] }) {
   }, [material?.id, loadReadStatus]);
 
   async function handleReadChange() {
-    if (!canMarkAsRead || !material?.id || saving || !courseId) return;
+    if (!canMarkAsRead || !material?.id || !courseId) return;
 
     const action = isRead ? "UNREAD" : "READ";
     const item = {
@@ -304,58 +357,94 @@ export default function MaterialReadStatus({ material, versions = [] }) {
       createdAt: new Date().toISOString(),
     };
 
-    setSaving(true);
     setError("");
 
-    if (!navigator.onLine) {
-      const currentQueue = readQueue(userId).filter(
-        (entry) => String(entry.materialId) !== String(material.id)
-      );
+    const currentQueue = readQueue(userId).filter(
+      (entry) => String(entry.materialId) !== String(material.id)
+    );
+    writeQueue(userId, [...currentQueue, item]);
+    setPending(true);
+    setReadMark(
+      action === "READ"
+        ? { materialId: material.id, versionAtRead: currentVersion }
+        : null
+    );
 
-      writeQueue(userId, [...currentQueue, item]);
-      setPending(true);
-      setReadMark(
-        action === "READ"
-          ? { materialId: material.id, versionAtRead: currentVersion }
-          : null
-      );
-      setSaving(false);
-      return;
-    }
+    void (async () => {
+      try {
+        if (action === "READ") {
+          await api.put(`/materials/${material.id}/read`, null, {
+            timeout: 1500,
+          });
+        } else {
+          await api.delete(`/materials/${material.id}/read`, {
+            timeout: 1500,
+          });
+        }
+
+        const remaining = readQueue(userId).filter(
+          (entry) =>
+            String(entry.materialId) !== String(material.id) ||
+            entry.action !== action
+        );
+        writeQueue(userId, remaining);
+        setPending(
+          remaining.some(
+            (entry) => String(entry.materialId) === String(material.id)
+          )
+        );
+        setPartnerDegraded(false);
+      } catch (requestError) {
+        const status = requestError.response?.status;
+
+        if (status === 403 || status === 404 || status === 400) {
+          const remaining = readQueue(userId).filter(
+            (entry) => String(entry.materialId) !== String(material.id)
+          );
+          writeQueue(userId, remaining);
+          setPending(false);
+          if (status === 403) {
+            setError(
+              requestError.response?.data?.message?.includes("записан")
+                ? "Не сте записани в този курс."
+                : "Нямате достъп до този материал."
+            );
+          } else {
+            setError("Сървърът отказа да запази отметката.");
+          }
+          void loadReadStatus();
+        } else {
+          setPartnerDegraded(true);
+          setPending(true);
+        }
+      }
+    })();
+  }
+
+  async function handleSignedDownload() {
+    if (!material?.id) return;
+
+    setError("");
 
     try {
-      if (action === "READ") {
-        await api.put(`/materials/${material.id}/read`);
-      } else {
-        await api.delete(`/materials/${material.id}/read`);
+      await openSignedMaterialDownload(material.id, currentVersion);
+    } catch (err) {
+      const status = err.response?.status;
+      if (status === 502 || status === 503 || status === 504) {
+        setPartnerDegraded(true);
       }
-
-      await loadReadStatus();
-    } catch (requestError) {
-      const status = requestError.response?.status;
-
-      if (status === 403 || status === 404 || status === 400) {
+      if (status === 403) {
         setError(
-          status === 403
-            ? "Нямате достъп до този материал."
-            : "Сървърът отказа да запази отметката."
+          err.response?.data?.message?.includes("записан")
+            ? "Не сте записани в този курс."
+            : "Нямате достъп до този материал."
         );
       } else {
-        const currentQueue = readQueue(userId).filter(
-          (entry) => String(entry.materialId) !== String(material.id)
+        setError(
+          err.response?.data?.message ||
+            "Подписаният адрес за файла не можа да бъде издаден."
         );
-
-        writeQueue(userId, [...currentQueue, item]);
-        setPending(true);
-        setReadMark(
-          action === "READ"
-            ? { materialId: material.id, versionAtRead: currentVersion }
-            : null
-        );
-        setError("Няма връзка със сървъра. Отметката е запазена и ще бъде изпратена по-късно.");
       }
-    } finally {
-      setSaving(false);
     }
   }
 
@@ -374,15 +463,13 @@ export default function MaterialReadStatus({ material, versions = [] }) {
                   type="button"
                   className={`read-button ${isRead ? "is-read" : ""}`}
                   onClick={handleReadChange}
-                  disabled={saving || !courseId}
+                  disabled={!courseId}
                 >
-                  {saving
-                    ? "Запазване..."
-                    : isRead
-                      ? "Отмени прочетено"
-                      : hasNewVersion
-                        ? "Прочетох новата версия"
-                        : "Отбележи като прочетено"}
+                  {isRead
+                    ? "Отмени прочетено"
+                    : hasNewVersion
+                      ? "Прочетох новата версия"
+                      : "Отбележи като прочетено"}
                 </button>
 
                 {isRead && <span className="read-status">Прочетено</span>}
@@ -415,6 +502,12 @@ export default function MaterialReadStatus({ material, versions = [] }) {
           </div>
         )}
       </div>
+
+      {partnerDegraded && (
+        <p className="material-partner-banner" role="status">
+          Част от данните се обновяват. Промените са запазени и ще бъдат синхронизирани.
+        </p>
+      )}
 
       {error && (
         <p className="material-read-error" role="alert">
@@ -455,38 +548,65 @@ export default function MaterialReadStatus({ material, versions = [] }) {
         </div>
       )}
 
-      {isVideo && !safeVideoUrl && (
-        <p role="alert">Няма валиден адрес за видео материала.</p>
+      {isVideo && !safeVideoUrl && isUploadedVideo && signedMediaUrl && (
+        <div className="material-video-player">
+          <video
+            className="material-video-element"
+            controls
+            playsInline
+            preload="metadata"
+            src={signedMediaUrl}
+          >
+            Браузърът не поддържа възпроизвеждане на това видео.
+          </video>
+        </div>
       )}
 
-      {!isVideo && isPdf && fileUrl && (
+      {isVideo && !safeVideoUrl && (
+        <p role="alert">
+          {!isUploadedVideo
+            ? "Няма валиден адрес за видео материала."
+            : "Подписаният адрес за видеото се зарежда..."}
+        </p>
+      )}
+
+      {isPdf && signedMediaUrl && (
         <div className="material-pdf">
           <iframe
             className="material-pdf-viewer"
-            src={fileUrl}
+            src={signedMediaUrl}
             title={`Преглед: ${material.title || "PDF документ"}`}
             loading="lazy"
           />
-          <a
-            href={fileUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="material-file-link"
+          <button
+            type="button"
+            className="secondary-button material-file-link"
+            onClick={handleSignedDownload}
           >
             Отвори PDF в нов раздел
-          </a>
+          </button>
         </div>
       )}
 
-      {!isVideo && !isPdf && versionFileUrl && (
+      {!isVideo && isPdf && !signedMediaUrl && (
+        <p role="status">Подписаният адрес за PDF прегледа се зарежда...</p>
+      )}
+
+      {!isVideo && !isPdf && (mimeType || fileName) && (
         <div className="material-file-link">
-          <a href={fileUrl} target="_blank" rel="noopener noreferrer">
-            Отвори или изтегли материала
-          </a>
+          <button
+            type="button"
+            className="secondary-button"
+            onClick={handleSignedDownload}
+          >
+            {isPdf
+              ? "Отвори PDF в нов раздел"
+              : "Отвори или изтегли материала"}
+          </button>
         </div>
       )}
 
-      {!isVideo && !material?.fileUrl && !versionFileUrl && (
+      {!isVideo && !mimeType && !fileName && (
         <p>За този материал няма прикачен файл.</p>
       )}
 
@@ -512,6 +632,13 @@ export default function MaterialReadStatus({ material, versions = [] }) {
               <><dt>Качен на</dt><dd>{new Date(currentVersionInfo.uploadedAt).toLocaleString("bg-BG")}</dd></>
             )}
           </dl>
+        </section>
+      )}
+
+      {material.extractedText && (
+        <section className="material-extracted-text">
+          <h3>Извлечен текст</h3>
+          <pre>{material.extractedText}</pre>
         </section>
       )}
     </section>
