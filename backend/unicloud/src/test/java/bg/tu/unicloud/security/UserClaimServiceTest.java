@@ -4,6 +4,7 @@ import bg.tu.unicloud.exception.AccessForbiddenException;
 import bg.tu.unicloud.model.Role;
 import bg.tu.unicloud.model.User;
 import bg.tu.unicloud.repository.UserRepository;
+import bg.tu.unicloud.service.AuditService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -30,12 +31,14 @@ class UserClaimServiceTest {
 
     @Mock
     private UserRepository userRepository;
+    @Mock
+    private AuditService auditService;
 
     private UserClaimService userClaimService;
 
     @BeforeEach
     void setUp() {
-        userClaimService = new UserClaimService(userRepository);
+        userClaimService = new UserClaimService(userRepository, auditService);
     }
 
     @Test
