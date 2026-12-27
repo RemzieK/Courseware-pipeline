@@ -6,6 +6,8 @@ import bg.tu.unicloud.dto.LessonUpdateRequest;
 import bg.tu.unicloud.exception.ResourceNotFoundException;
 import bg.tu.unicloud.model.Lesson;
 import bg.tu.unicloud.model.Module;
+import bg.tu.unicloud.model.AuditAction;
+import bg.tu.unicloud.model.AuditEntityType;
 import bg.tu.unicloud.repository.LessonRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -22,6 +24,7 @@ public class LessonService {
     private final LessonRepository lessonRepository;
     private final ModuleService moduleService;
     private final CourseService courseService;
+    private final AuditService auditService;
 
     @Transactional
     public LessonResponse createLesson(UUID moduleId, LessonCreateRequest request) {
@@ -64,6 +67,9 @@ public class LessonService {
         courseService.checkCourseOwnership(lesson.getModule().getCourse());
 
         lessonRepository.delete(lesson);
+        auditService.append(AuditAction.DELETED, AuditEntityType.LESSON, lessonId.toString(),
+                java.util.Map.of("moduleId", lesson.getModule().getId().toString(),
+                        "title", lesson.getTitle()), null);
         log.info("Lesson deleted: id={}", lessonId);
     }
 

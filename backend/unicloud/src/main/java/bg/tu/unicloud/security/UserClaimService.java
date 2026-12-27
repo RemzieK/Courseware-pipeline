@@ -3,7 +3,10 @@ package bg.tu.unicloud.security;
 import bg.tu.unicloud.exception.AccessForbiddenException;
 import bg.tu.unicloud.model.Role;
 import bg.tu.unicloud.model.User;
+import bg.tu.unicloud.model.AuditAction;
+import bg.tu.unicloud.model.AuditEntityType;
 import bg.tu.unicloud.repository.UserRepository;
+import bg.tu.unicloud.service.AuditService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -20,6 +23,7 @@ import java.util.Optional;
 public class UserClaimService {
 
     private final UserRepository userRepository;
+    private final AuditService auditService;
 
     /**
      * Maps and validates identity claims, synchronizing the user by external subject.
@@ -77,8 +81,13 @@ public class UserClaimService {
         if (bySubject.isPresent()) {
             User existing = bySubject.get();
             if (existing.getRole() != role) {
+                Role oldRole = existing.getRole();
                 existing.setRole(role);
-                return userRepository.save(existing);
+                User saved = userRepository.save(existing);
+                auditService.append(sub, role.name(), AuditAction.ROLE_CHANGED,
+                        AuditEntityType.USER, saved.getId().toString(),
+                        Map.of("oldRole", oldRole.name(), "newRole", role.name()), null);
+                return saved;
             }
             return existing;
         }
