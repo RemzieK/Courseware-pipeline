@@ -9,6 +9,8 @@ import bg.tu.unicloud.model.Module;
 import bg.tu.unicloud.model.Lesson;
 import bg.tu.unicloud.model.Role;
 import bg.tu.unicloud.model.User;
+import bg.tu.unicloud.model.AuditAction;
+import bg.tu.unicloud.model.AuditEntityType;
 import bg.tu.unicloud.repository.CourseRepository;
 import bg.tu.unicloud.repository.UserRepository;
 import bg.tu.unicloud.security.AuthenticatedUser;
@@ -33,6 +35,7 @@ public class CourseService {
     private final UserRepository userRepository;
     private final CurrentUserService currentUserService;
     private final StorageQuotaService storageQuotaService;
+    private final AuditService auditService;
 
     private static final Set<String> ALLOWED_SORT_FIELDS = Set.of("id", "code", "title", "createdAt", "updatedAt");
 
@@ -136,6 +139,8 @@ public class CourseService {
         Course course = getCourseEntity(courseId);
         checkCourseOwnership(course);
         courseRepository.delete(course);
+        auditService.append(AuditAction.DELETED, AuditEntityType.COURSE, courseId.toString(),
+                Map.of("code", course.getCode(), "title", course.getTitle()), null);
         log.info("Course deleted: id={}, code={}", course.getId(), course.getCode());
     }
 

@@ -49,6 +49,7 @@ public class MaterialService {
     private final Team4EventPublisher team4EventPublisher;
     private final Team3NotificationPublisher team3NotificationPublisher;
     private final MaterialTrafficMetrics materialTrafficMetrics;
+    private final AuditService auditService;
 
     @Value
     @Builder
@@ -153,8 +154,13 @@ public class MaterialService {
                     .storagePath(stored.getStoragePath())
                     .uploadedBy(uploader)
                     .build();
-            materialVersionRepository.save(version);
-            saved.getVersions().add(version);
+            MaterialVersion savedVersion = materialVersionRepository.save(version);
+            saved.getVersions().add(savedVersion);
+            auditService.append(AuditAction.VERSION_UPLOADED, AuditEntityType.MATERIAL_VERSION,
+                    saved.getId() + "/v" + savedVersion.getVersionNumber(),
+                    Map.of("materialId", saved.getId().toString(), "version", savedVersion.getVersionNumber(),
+                            "fileName", savedVersion.getFileName()),
+                    savedVersion.getFileHash());
 
             saved.setProcessingStatus(ProcessingStatus.PROCESSING);
         } else if (request.getFileUrl() != null && !request.getFileUrl().isBlank()) {
@@ -168,8 +174,13 @@ public class MaterialService {
                     .fileHash(request.getFileHash())
                     .uploadedBy(uploader)
                     .build();
-            materialVersionRepository.save(version);
-            saved.getVersions().add(version);
+            MaterialVersion savedVersion = materialVersionRepository.save(version);
+            saved.getVersions().add(savedVersion);
+            auditService.append(AuditAction.VERSION_UPLOADED, AuditEntityType.MATERIAL_VERSION,
+                    saved.getId() + "/v" + savedVersion.getVersionNumber(),
+                    Map.of("materialId", saved.getId().toString(), "version", savedVersion.getVersionNumber(),
+                            "fileName", savedVersion.getFileName()),
+                    savedVersion.getFileHash());
             saved.setProcessingStatus(ProcessingStatus.PROCESSING);
         }
 
@@ -180,6 +191,8 @@ public class MaterialService {
         // "Published" to students (docs/API_CONTRACTS.md §5.4) requires both visibility
         // (not hidden) and a finished, successful processing pass (UC-74).
         if (isEffectivelyPublished(saved) && saved.getProcessingStatus() == ProcessingStatus.PUBLISHED) {
+            auditService.append(AuditAction.PUBLISHED, AuditEntityType.MATERIAL, saved.getId().toString(),
+                    Map.of("visibility", saved.getVisibilityStatus().name()), null);
             team4EventPublisher.recordMaterialPublished(saved);
             team3NotificationPublisher.recordAssignmentChanged(saved);
         }
@@ -254,6 +267,8 @@ public class MaterialService {
     public MaterialResponse updateMaterial(UUID materialId, MaterialUpdateRequest request) {
         Material material = getMaterialEntity(materialId);
         courseService.checkCourseOwnership(material.getLesson().getModule().getCourse());
+        MaterialVisibility oldVisibility = material.getVisibilityStatus();
+        boolean oldHidden = material.isHidden();
 
         if (request.getVisibilityStatus() != null && request.getPublishAt() == null
                 && request.getVisibilityStatus() == MaterialVisibility.SCHEDULED) {
@@ -301,6 +316,19 @@ public class MaterialService {
         Material updated = materialRepository.save(material);
         log.info("Material updated: id={}", updated.getId());
 
+        if (oldVisibility != updated.getVisibilityStatus()
+                || oldHidden != updated.isHidden()) {
+            AuditAction action = updated.getVisibilityStatus() == MaterialVisibility.PUBLISHED
+                    ? AuditAction.PUBLISHED
+                    : (updated.isHidden() ? AuditAction.HIDDEN : AuditAction.VISIBILITY_CHANGED);
+            auditService.append(action, AuditEntityType.MATERIAL, updated.getId().toString(),
+                    Map.of("oldVisibility", oldVisibility.name(),
+                            "newVisibility", updated.getVisibilityStatus().name(),
+                            "oldHidden", oldHidden,
+                            "newHidden", updated.isHidden()),
+                    null);
+        }
+
         // Transition from hidden -> visible is also a "publish" (docs/API_CONTRACTS.md §5.4),
         // but only once UC-74 processing has actually finished successfully.
         if (wasHidden && isEffectivelyPublished(updated)
@@ -336,6 +364,11 @@ public class MaterialService {
                 .build();
 
         MaterialVersion saved = materialVersionRepository.save(version);
+        auditService.append(AuditAction.VERSION_UPLOADED, AuditEntityType.MATERIAL_VERSION,
+                materialId + "/v" + saved.getVersionNumber(),
+                Map.of("materialId", materialId.toString(), "version", saved.getVersionNumber(),
+                        "fileName", saved.getFileName()),
+                saved.getFileHash());
         material.getVersions().add(0, saved);
         material.setProcessingStatus(ProcessingStatus.PROCESSING);
         material.setExtractedText(null);
@@ -376,6 +409,11 @@ public class MaterialService {
                 .build();
 
         MaterialVersion saved = materialVersionRepository.save(version);
+        auditService.append(AuditAction.VERSION_UPLOADED, AuditEntityType.MATERIAL_VERSION,
+                materialId + "/v" + saved.getVersionNumber(),
+                Map.of("materialId", materialId.toString(), "version", saved.getVersionNumber(),
+                        "fileName", saved.getFileName()),
+                saved.getFileHash());
         material.getVersions().add(0, saved);
 
         material.setProcessingStatus(ProcessingStatus.PROCESSING);
@@ -464,6 +502,11 @@ public class MaterialService {
                 .uploadedBy(uploader)
                 .build();
         MaterialVersion saved = materialVersionRepository.save(version);
+        auditService.append(AuditAction.VERSION_UPLOADED, AuditEntityType.MATERIAL_VERSION,
+                materialId + "/v" + saved.getVersionNumber(),
+                Map.of("materialId", materialId.toString(), "version", saved.getVersionNumber(),
+                        "fileName", saved.getFileName()),
+                saved.getFileHash());
         material.getVersions().add(0, saved);
         material.setCurrentVersion(versionNumber);
         material.setProcessingStatus(ProcessingStatus.PROCESSING);

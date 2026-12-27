@@ -13,6 +13,8 @@ import bg.tu.unicloud.model.ProcessingStatus;
 import bg.tu.unicloud.model.ReadMark;
 import bg.tu.unicloud.model.Role;
 import bg.tu.unicloud.model.User;
+import bg.tu.unicloud.model.AuditAction;
+import bg.tu.unicloud.model.AuditEntityType;
 import bg.tu.unicloud.repository.MaterialRepository;
 import bg.tu.unicloud.repository.ReadMarkRepository;
 import bg.tu.unicloud.security.AuthenticatedUser;
@@ -37,6 +39,7 @@ public class ReadMarkService {
     private final CourseService courseService;
     private final CurrentUserService currentUserService;
     private final Team4EventPublisher team4EventPublisher;
+    private final AuditService auditService;
 
     @Transactional
     public ReadMarkResponse markAsRead(UUID materialId) {
@@ -70,6 +73,12 @@ public class ReadMarkService {
         }
 
         ReadMark saved = readMarkRepository.save(readMark);
+        auditService.append(AuditAction.READ_MARK_ADDED, AuditEntityType.READ_MARK,
+                materialId + "/" + currentUser.getId(),
+                java.util.Map.of("materialId", materialId.toString(),
+                        "userId", currentUser.getId().toString(),
+                        "version", material.getCurrentVersion()),
+                null);
         log.info("Material marked as read: materialId={}, userId={}, version={}",
                 materialId, currentUser.getId(), material.getCurrentVersion());
 
@@ -99,6 +108,11 @@ public class ReadMarkService {
         }
 
         readMarkRepository.deleteByUserIdAndMaterialId(currentUser.getId(), materialId);
+        auditService.append(AuditAction.READ_MARK_REMOVED, AuditEntityType.READ_MARK,
+                materialId + "/" + currentUser.getId(),
+                java.util.Map.of("materialId", materialId.toString(),
+                        "userId", currentUser.getId().toString()),
+                null);
         log.info("Material read mark removed: materialId={}, userId={}", materialId, currentUser.getId());
 
         team4EventPublisher.recordMaterialUnread(currentUser, material);
