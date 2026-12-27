@@ -61,6 +61,10 @@ public class SecurityConfig {
                                                 .requestMatchers(HttpMethod.POST, "/api/v1/integrations/team4-events/dead-letters/resubmit")
                                                 .hasRole("ADMIN")
 
+                                                // UC-122: the append-only audit log is read-only for inspectors and admins
+                                                .requestMatchers("/api/v1/audit-log/**")
+                                                .hasAnyRole("INSPECTOR", "ADMIN")
+
                                                 // UC-67: only the material processor may submit processing results
                                                 .requestMatchers("/api/v1/internal/material-processing/**")
                                                 .hasRole("PROCESSOR")
